@@ -74,3 +74,32 @@ class Hand:
     @property
     def is_bust(self) -> bool:
         return self.hard_total > 21
+
+
+def advance_total(total: int, soft: bool, card_value: int) -> tuple[int, bool]:
+    """Apply one drawn card to a running ``(best total, is soft)`` pair.
+
+    The EV recursions (Layer 1) and the sim engine (Layer 3) walk totals
+    rather than whole hands -- once a hand can no longer double or split,
+    its total and softness are all that matter -- so the hand arithmetic
+    lives here in one place rather than being re-derived at each call site.
+
+    ``total`` is the *best* total, i.e. an ace already counts 11 wherever
+    that fits, which is exactly what ``soft`` records. ``card_value`` counts
+    an ace as 1. Two aces can never both count 11 (that would be 22), so the
+    only adjustments are promoting a newly drawn ace and demoting the one
+    outstanding ace when the hand would otherwise bust.
+
+    >>> advance_total(16, True, 10)   # A,5 + T -> hard 16
+    (16, False)
+    >>> advance_total(0, False, 1)    # a bare ace is a soft 11
+    (11, True)
+    """
+    total += card_value
+    if card_value == 1 and total + 10 <= 21:
+        total += 10
+        soft = True
+    if total > 21 and soft:
+        total -= 10
+        soft = False
+    return total, soft

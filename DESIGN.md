@@ -1,12 +1,11 @@
 # bjlab design
 
-This document records the architecture and the decisions behind it. It is the
-source of truth for *why* the code is shaped the way it is; keep it current
+This document records the architecture and the decisions behind it. It describes *why* the code is shaped the way it is; keep it current
 when the design changes.
 
 ## Motivation
 
-Commercial advantage-play software (CVCX and friends) computes EV/hr,
+Commercial advantage-play software (CVCX, BJA) computes EV/hr,
 variance, risk of ruin, N0, and optimal bet spreads; but it is expensive and
 a black box. bjlab is the open, legible alternative: derive optimal play from
 first principles, then simulate playing it under configurable conditions to
@@ -49,27 +48,77 @@ EVs come from **memoized recursion**:
   distribution (`ev/dealer.py`), which is itself an exact recursion over
   dealer draws from the composition (H17/S17 per rules, conditioned on "no
   dealer blackjack" in peek games).
-- HIT is the composition-weighted average over next cards of the EV of
-  *optimal play* from each successor state (which recursively reuses Layer 1).
+- HIT is the composition-weighted average over next cards of
+  `max(STAND, HIT)` from each successor -- doubling and splitting are gone
+  once a third card is out, which is what closes the recursion.
 - DOUBLE is one card + forced stand at doubled stakes.
-- SPLIT spawns child hands, each dealt one card, gated by DAS / RSA /
-  hit-split-aces / max-hands rules via child `DecisionContext`s.
-- SURRENDER is −0.5.
+- SPLIT: each hand keeps one pair card, is dealt one card, and is played out
+  under DAS / RSA / hit-split-aces / max-hands via child `DecisionContext`s.
+  A hand that pairs again resplits only if that beats playing it out.
+- SURRENDER is −0.5 (early surrender is converted; see the EV frame below).
 
-Card removal matters: every draw updates the `Composition` the next
-probability is computed from. This is what makes deck count and count-shifted
-priors flow through the whole stack for free.
+Card removal is exact at every node: the dealer's distribution is
+recomputed from the composition *at each player node*, so the cards the
+player draws reach the dealer's odds too. Once a hand can no longer double
+or split, only `(total, soft, cards left)` matters, so that is the memo key.
+
+**The EV frame.** In a peek game the player only ever acts when the dealer
+does not have blackjack, so every EV is conditional on that. The condition
+is common to all actions, so it never changes the argmax. Early surrender
+happens before the peek and so is converted into the frame:
+`V = (q − 0.5) / (1 − q)` with `q = P(dealer blackjack)` (−0.28 vs an ace,
+not −0.5). In no-hole-card games (`peek=False`) the blackjack branch stays
+in and the player loses every stake to it, doubles and splits included.
+
+**One named approximation.** Split hands are priced independently from the
+same post-split composition (Griffin's standard treatment), rather than
+dealing hand two from what hand one left; the error is ~1e-4 of a bet.
+
+**Validation.** Dealer outcome distributions and the hit EV of 16 v T both
+match independent Monte Carlo within sampling error; bust rates match
+published tables; the classic close calls (16 v T, 12 v 4) come out right.
+
+**Cost.** Dealer states that are already finished bypass the memo (half of
+all states); the rest are memoized process-wide up to 2^20 entries
+(`dealer.MEMO_SIZE` -- a ceiling, not a reservation). One hand prices in
+milliseconds to ~1 s; a whole chart in ~1 min and ~500 MB at peak, released
+by `bjlab.ev.clear_caches()`.
 
 ### Layer 2: strategy charts (`bjlab.strategy`)
 
-Basic strategy = run Layer 1 over every spot (hard 5–21, soft 13–21, all
-pairs × all upcards) at a fresh-shoe composition and record the argmax
-action. Deviations = repeat under `composition_for_true_count(rules, tc)`
-for a range of counts; wherever the optimal action flips, record the boundary
-count as the deviation's **index** (e.g. "16 vs T: STAND at TC ≥ 0").
+**Basic strategy.** A chart row is a *total*, but Layer 1 prices *hands*
+(T,6 and 9,7 leave different shoes and differ in the third decimal). So
+`price_cell` prices every hand that makes the cell's total with the fewest
+cards possible -- two, or three for hard/soft 21 -- weights each by how many
+ways it can be dealt, averages, and the chart records the argmax. SPLIT is
+dropped from total rows, so a pair that cannot split reads its total row.
+Rows: hard 4–21, soft 12–21, pairs A–T (hard 4 and soft 12 exist for 2,2
+and A,A when out of splits).
 
-Validation strategy: once generation works, tests compare output against
-published basic-strategy tables and the Illustrious 18.
+`StrategyChart` carries each cell's `ActionEVs` as well as its action, so
+fallbacks are derived, not assumed: `best_legal` takes the next-best legal
+action when the chart's play is unavailable (a three-card hand cannot
+double), and the renderer prints published-chart codes (`Dh`/`Ds`,
+`Rh`/`Rs`/`Rp`) read off the EVs.
+
+**Deviations.** `composition_for_true_count` gives the expected shoe at a
+true count: every low card (2–6) loses `tc/40` of its fresh share, every
+high card (T, A) gains it, 7–9 untouched -- the tag-balanced, first-order
+maximum-entropy shift, exact in true count. Pool size defaults to the whole
+shoe, so TC 0 *is* basic strategy and deviations are pure count effects.
+`generate_deviations` prices the whole chart at each count on a grid
+(default −5..+10), walks each cell outward from TC 0, and takes the first
+change each way as a deviation. Its index is the exact crossing, found by
+interpolating the EV gap between the grid counts either side, and reported
+unrounded (16 v T: STAND at TC ≥ +0.65); flooring is the consumer's call.
+
+**Validation.** The 6-deck H17/DAS/LS chart reproduces the published chart
+cell for cell, fallback codes included (`tests/data/` holds a generated
+copy; fast tests re-derive its closest cells live, `pytest --runslow`
+regenerates all of it). Rule changes move exactly the cells they should
+(S17 stops doubling 11 v A and soft 19 v 6). Every Illustrious 18 index
+except insurance, and the Fab 4 surrenders, are re-derived within one count
+of their published values (`--runslow`).
 
 ### Layer 3: simulation (`bjlab.sim`)
 
@@ -129,7 +178,14 @@ filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
   differently, so `DealerDistribution` carries `p_blackjack` apart from
   `p_21`, and `Hand.is_blackjack` requires exactly two cards.
 - **Action legality is the engine's job** (rules + spot flags), never the
-  enum's or the chart's.
+  enum's or the chart's. `DecisionContext.available_actions` is the one
+  place rules become permissions.
+- **EVs are conditional on no dealer blackjack** in peek games (see the EV
+  frame under Layer 1). Anything that needs unconditional round EVs
+  (Layer 3) must account for the peek separately.
+- **Compositions may be fractional.** Real shoes are whole cards; the
+  count-conditioned prior is not. Everything that reads a `Composition`
+  must work for both.
 
 ## Decisions log
 
@@ -151,15 +207,55 @@ filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
 - **2026-07-17** `composition_for_true_count` will likely need a
   float-valued sibling of `Composition` (expected compositions are
   fractional); noted in its docstring, deferred until Layer 2.
+- **2026-10-23** No sibling type after all: `Composition` counts may be
+  fractional, and one helper (`deck.remove_one`) defines removal for both,
+  clamping a sub-one count at zero. One type keeps every layer's signatures
+  honest; the cost is that "a real shoe has whole cards" is a convention the
+  sim's `Shoe` must keep, not a type guarantee.
+- **2026-10-23** Kept exact dealer recomputation at every player node. The
+  alternative -- one dealer distribution per decision, ignoring the
+  player's own hit cards -- was measured: ~2e-4 off on 16 v T, against a
+  12 v 4 stand/hit margin of 6e-5, so it can flip real cells. Speed came
+  instead from keeping finished dealer states out of the memo, generating
+  charts upcard-major (the memo is keyed on cards left, which an upcard
+  column shares), and raising the memo cap: 237 s → 55 s per chart.
+- **2026-10-23** Split hands priced independently from the post-split shoe
+  (Griffin). Exact sibling-hand tracking multiplies the state space for a
+  ~1e-4 correction; the approximation is named in `actions._split_ev`.
+- **2026-10-23** Restricted double rules (9–11, 10–11, 11) are hard totals
+  only; a post-split two-card 21 is not a natural; no-hole-card games lose
+  every stake to a dealer blackjack (no "original bets only" rule yet).
+- **2026-10-23** Total-dependent charts are weighted averages over the
+  hands that make each total, not a single representative hand. Chart rows
+  extended to hard 4 and soft 12 so a pair that cannot split always has a
+  row to read.
+- **2026-10-23** `StrategyChart` carries per-cell `ActionEVs` alongside the
+  action table, so "double, else stand" is computed rather than looked up,
+  and a hand-entered chart (no EVs) still works via conventional fallbacks.
+- **2026-10-23** Deviation indexes are exact interpolated crossings, not
+  rounded integers, and the count prior's pool defaults to the whole shoe
+  (so TC 0 = basic strategy); `decks_remaining` is a parameter for anyone
+  studying depth effects, which only change how hard the player's own cards
+  deplete the pool.
+- **2026-10-23** Whole-chart tests are behind `pytest --runslow`; the fast
+  suite checks a generated golden chart against the published one and
+  re-derives a sample of cells live, so EV-math drift still fails fast.
 
 ## Roadmap
 
-- [ ] `dealer_distribution`: exact dealer recursion (H17/S17, peek).
-- [ ] `action_evs`: memoized player recursion; `DecisionContext.available_actions`.
-- [ ] `generate_basic_strategy` + tests against published charts.
-- [ ] `composition_for_true_count` + `generate_deviations` + tests against
-      the Illustrious 18.
-- [ ] `Shoe` + `simulate` (Monte Carlo, seeded, cached).
+- [x] `dealer_distribution`: exact dealer recursion (H17/S17, peek).
+- [x] `action_evs`: memoized player recursion; `DecisionContext.available_actions`.
+- [x] `generate_basic_strategy` + tests against published charts.
+- [x] `composition_for_true_count` + `generate_deviations` + tests against
+      the Illustrious 18 (all but insurance) and the Fab 4.
+- [ ] Insurance: `insurance_ev` in Layer 1 (`3·P(ten) − 1` per unit
+      insured), the insurance index in Layer 2 (published +3), and the
+      decision in Layer 3. It is the single most valuable index play and is
+      currently unmodelled.
+- [ ] `Shoe` + `simulate` (Monte Carlo, seeded, cached). Plays basic via
+      `StrategyChart.best_legal`, deviations via `DeviationChart.action_at`.
 - [ ] `derive_session_stats` + `optimal_spread` (fractional Kelly, increments).
-- [ ] Chart/data plotting (matplotlib) and pretty chart printing in the CLI.
-- [ ] Wire CLI handlers as each layer lands.
+- [ ] Chart/data plotting (matplotlib): EV-vs-count curves per cell are
+      already one `price_cell` call per count.
+- [x] CLI: `bjlab ev`, `bjlab strategy`, `bjlab deviations`.
+- [ ] CLI: `bjlab sim`, `bjlab session`.

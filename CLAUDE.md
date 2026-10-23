@@ -16,10 +16,17 @@ design conclusions are reached.**
 ```powershell
 .venv\Scripts\Activate.ps1        # activate the local Python 3.14 venv
 pip install -e ".[dev]"           # editable install + pytest (canonical setup)
-pytest                            # run the whole suite
+pytest                            # fast suite (~5 s)
+pytest --runslow                  # + whole-chart regeneration and the I18 (~5 min)
 pytest tests/test_hand.py::test_hard_and_soft_totals   # run one test
-bjlab --help                      # CLI entry point (subcommands are stubs)
+bjlab ev --hand A,7 --upcard 6    # price one hand (Layer 1)
+bjlab strategy                    # basic-strategy chart; ~1 min first time, then cached
+bjlab deviations                  # Hi-Lo index plays; 30+ min first time, then cached
 ```
+
+Charts cache to `~/.bjlab/cache` (`--cache-dir`, `--no-cache`). If the EV
+math changes on purpose, refresh the golden chart with
+`bjlab strategy --no-cache --json tests/data/basic_6d_h17_das_ls.json`.
 
 Dependencies are declared in `pyproject.toml` (numpy/scipy/matplotlib; pytest
 under the `[dev]` extra). `requirements.txt` is just a pinned snapshot of the
@@ -46,22 +53,32 @@ the engine's job).
 - `src/bjlab/store/` — fetch-or-compute cache (`InMemoryStore`, `JsonStore`)
 - `src/bjlab/cli.py` — argparse CLI (`bjlab` console script)
 
-**Implemented and tested**: all of `core`, `store`, and the closed-form
-bankroll math in `session` (`BetSpread`, `kelly_fraction`, `risk_of_ruin`,
-`n0`). **Stubs** (raise `NotImplementedError`, with the planned algorithm
-specified in their docstrings): `dealer_distribution`, `action_evs`,
-`generate_basic_strategy`, `generate_deviations`,
-`composition_for_true_count`, `Shoe`, `simulate`, `derive_session_stats`,
-`optimal_spread`, all CLI subcommand handlers. When implementing a stub,
-follow its docstring spec, keep the math documented in-source (see
-`session/risk.py` for the template), and check off the DESIGN.md roadmap.
+**Implemented and tested**: all of `core` (including
+`composition_for_true_count` and `DecisionContext.available_actions`),
+`store`, Layer 1 (`dealer_distribution`, `action_evs`), Layer 2
+(`generate_basic_strategy`, `generate_deviations`, chart rendering), the
+closed-form bankroll math in `session` (`BetSpread`, `kelly_fraction`,
+`risk_of_ruin`, `n0`), and the `ev` / `strategy` / `deviations` CLI
+commands. **Stubs** (raise `NotImplementedError`, with the planned
+algorithm specified in their docstrings): `Shoe`, `simulate`,
+`derive_session_stats`, `optimal_spread`, the `sim` / `session` CLI
+commands. Insurance is not modelled anywhere yet (DESIGN.md roadmap). When
+implementing a stub, follow its docstring spec, keep the math documented
+in-source (see `session/risk.py` for the template), and check off the
+DESIGN.md roadmap.
+
+Layer 1 is the hot path: `ev/dealer.py:_draw` and `ev/actions.py` run on
+raw count tuples with process-wide `lru_cache` memos. Charts are generated
+upcard-major to keep those memos warm -- keep that ordering if you touch
+`strategy/basic.py:price_chart`.
 
 ## Conventions for changes
 
 - Tests mirror modules (`tests/test_<module>.py`); every implemented behavior
   gets a test, and stubs have tests asserting `NotImplementedError` — replace
-  those when implementing. Layer 2 output must ultimately be validated
-  against published basic-strategy tables and the Illustrious 18.
+  those when implementing. Layer 2 output is validated against the
+  published basic-strategy chart and the Illustrious 18; anything taking
+  more than a few seconds is marked `@pytest.mark.slow`.
 - Keep files ASCII/UTF-8. README.md is read by pip as the package
   description, so it must stay clean UTF-8 (this broke the build once —
   avoid writing files via PowerShell redirection, which emits UTF-16 by

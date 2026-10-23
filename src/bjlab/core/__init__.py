@@ -14,8 +14,8 @@ Everything higher in the stack is a pure function of these objects.
 """
 
 from .counting import HILO_TAGS, hilo_tag, running_count, true_count
-from .deck import CARDS_PER_DECK, Composition, Shoe
-from .hand import Hand
+from .deck import CARDS_PER_DECK, Composition, Shoe, remove_one
+from .hand import Hand, advance_total
 from .rules import BlackjackPayout, DoubleRule, Rules
 from .state import DecisionContext, GameState
 from .types import Action, Rank
@@ -33,7 +33,9 @@ __all__ = [
     "Rank",
     "Rules",
     "Shoe",
+    "advance_total",
     "hilo_tag",
+    "remove_one",
     "running_count",
     "true_count",
 ]

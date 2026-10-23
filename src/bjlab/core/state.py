@@ -14,6 +14,13 @@ from .hand import Hand
 from .rules import Rules
 from .types import Action, Rank
 
+# Two-card hard totals each restricted double rule allows.
+_DOUBLEABLE_TOTALS = {
+    "NINE_TEN_ELEVEN": frozenset({9, 10, 11}),
+    "TEN_ELEVEN": frozenset({10, 11}),
+    "ELEVEN_ONLY": frozenset({11}),
+}
+
 
 @dataclass(frozen=True, slots=True)
 class DecisionContext:
@@ -40,16 +47,66 @@ class DecisionContext:
     is_split_aces: bool = False
 
     def available_actions(self) -> frozenset[Action]:
-        """Legal actions in this spot. (Planned.)
+        """Legal actions in this spot.
 
-        Will encode: HIT/STAND almost always; DOUBLE only on two cards
-        satisfying ``rules.double_rule`` (and ``rules.das`` if a split hand);
-        SPLIT only on pairs under ``rules.max_hands_after_splits`` (and
-        ``rules.rsa`` for aces); SURRENDER only on the original two cards per
-        the surrender rules; one-card-only on split aces unless
-        ``rules.hit_split_aces``.
+        This is the single place the table rules turn into permissions; no
+        chart and no EV function decides legality for itself.
+
+        STAND is always offered, and is all a busted hand gets: it has
+        nothing left to decide, and standing on it prices at -1. HIT and
+        DOUBLE are withheld from a split ace that the house freezes after
+        one card. DOUBLE additionally needs two cards, a total the
+        ``double_rule`` permits, and ``das`` on a split hand. SPLIT needs a
+        pair and room under ``max_hands_after_splits``, plus ``rsa`` to
+        split aces a second time. SURRENDER needs two cards, a surrender
+        rule, and ``surrender_after_split`` on a split hand.
         """
-        raise NotImplementedError
+        if self.hand.is_bust:
+            return frozenset({Action.STAND})
+        two_cards = self.hand.n_cards == 2
+        # Split aces are dealt one card each and are then done with, unless
+        # the house lets them be played out.
+        frozen_ace = self.is_split_aces and not self.rules.hit_split_aces
+
+        actions = {Action.STAND}
+        if not frozen_ace:
+            actions.add(Action.HIT)
+            if two_cards and self._may_double():
+                actions.add(Action.DOUBLE)
+        if self.hand.is_pair and self._may_split():
+            actions.add(Action.SPLIT)
+        if two_cards and self._may_surrender():
+            actions.add(Action.SURRENDER)
+        return frozenset(actions)
+
+    def _may_double(self) -> bool:
+        if self.is_split_hand and not self.rules.das:
+            return False
+        rule = self.rules.double_rule
+        if rule == "ANY_TWO":
+            return True
+        # Restricted double rules are quoted as hard totals: at a table that
+        # allows "9, 10 and 11 only", a soft 19 is not a doubleable 9.
+        if self.hand.is_soft:
+            return False
+        return self.hand.hard_total in _DOUBLEABLE_TOTALS[rule]
+
+    def _may_split(self) -> bool:
+        hands_so_far = self.splits_so_far + 1
+        if hands_so_far >= self.rules.max_hands_after_splits:
+            return False
+        # Splitting aces again is its own rule; splitting any other pair
+        # again is governed only by the hand limit above.
+        if self.is_split_aces and self.hand.pair_rank is Rank.ACE:
+            return self.rules.rsa
+        return True
+
+    def _may_surrender(self) -> bool:
+        if not (self.rules.late_surrender or self.rules.early_surrender):
+            return False
+        if self.is_split_hand and not self.rules.surrender_after_split:
+            return False
+        return True
 
 
 class GameState:
