@@ -3,11 +3,8 @@
     bjlab ev          price one hand vs one upcard        (Layer 1)
     bjlab strategy    basic-strategy chart for a ruleset  (Layer 2)
     bjlab deviations  deviation chart for a ruleset       (Layer 2)
-    bjlab sim         Monte Carlo shoe simulation         (Layer 3, planned)
-    bjlab session     bankroll math from sim output       (Layer 4, planned)
-
-Planned subcommands parse their intended arguments and then report that
-they are not implemented yet.
+    bjlab sim         Monte Carlo shoe simulation         (Layer 3)
+    bjlab session     bankroll math from sim output       (Layer 4)
 """
 
 from __future__ import annotations
@@ -20,12 +17,6 @@ from pathlib import Path
 
 from . import __version__
 from .core import Composition, DecisionContext, Hand, Rank, Rules
-
-_PLANNED = {
-    "sim": "bjlab.sim.engine",
-    "session": "bjlab.session.stats",
-}
-
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -55,15 +46,32 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_cache_arguments(dv)
 
     sm = sub.add_parser("sim", help="run the Monte Carlo shoe sim (Layer 3)")
-    _add_rules_arguments(sm)
-    sm.add_argument("--rounds", type=int, default=1_000_000)
-    sm.add_argument("--seed", type=int)
+    _add_sim_arguments(sm)
+    sm.add_argument("--json", metavar="PATH", help="also write the results as JSON")
 
     se = sub.add_parser("session", help="bankroll math from sim output (Layer 4)")
-    se.add_argument("--sim", help="path to saved sim results")
-    se.add_argument("--bankroll", type=float)
-    se.add_argument("--spread", help='true-count->wager map as JSON, e.g. \'{"1": 25, "3": 100}\'')
-    se.add_argument("--rounds-per-hour", type=float, default=100.0)
+    se.add_argument(
+        "--sim", metavar="PATH",
+        help="saved sim results (from `bjlab sim --json`); otherwise the sim "
+             "is fetched or run from the arguments below",
+    )
+    _add_sim_arguments(se)
+    se.add_argument("--bankroll", type=float, required=True)
+    se.add_argument("--rounds-per-hour", type=float, default=100.0,
+                    help="table speed (default 100; heads-up ~200, full table ~60)")
+    how = se.add_mutually_exclusive_group(required=True)
+    how.add_argument(
+        "--spread", metavar="JSON",
+        help='true count -> wager, e.g. \'{"0": 0, "1": 25, "3": 100}\' (0 = sit out)',
+    )
+    how.add_argument("--kelly", action="store_true", help="derive the spread by Kelly sizing")
+    se.add_argument("--unit", type=float, help="betting increment for --kelly (default: min bet)")
+    se.add_argument("--min-bet", type=float, default=10.0, help="table minimum (default 10)")
+    se.add_argument("--max-bet", type=float, help="table maximum or your own cap")
+    se.add_argument("--kelly-fraction", type=float, default=0.5,
+                    help="fraction of full Kelly to bet (default 0.5)")
+    se.add_argument("--wong-out", action="store_true",
+                    help="sit out negative counts instead of betting the minimum")
 
     return parser
 
@@ -74,6 +82,20 @@ def _add_rules_arguments(parser: argparse.ArgumentParser) -> None:
         help="Rules JSON file, any subset of Rules fields (default: Rules() defaults)",
     )
     parser.add_argument("--decks", type=int, help="override the number of decks")
+
+
+def _add_sim_arguments(parser: argparse.ArgumentParser) -> None:
+    _add_rules_arguments(parser)
+    parser.add_argument("--rounds", type=int, default=1_000_000,
+                        help="rounds to deal (default 1,000,000)")
+    parser.add_argument("--seed", type=int, default=0,
+                        help="RNG seed; same seed, same result (default 0)")
+    parser.add_argument(
+        "--deviations", action="store_true",
+        help="play Hi-Lo deviations and insurance, not just basic strategy "
+             "(deriving the deviation chart takes 30+ min the first time)",
+    )
+    _add_cache_arguments(parser)
 
 
 def _add_cache_arguments(parser: argparse.ArgumentParser) -> None:
@@ -88,15 +110,14 @@ def _add_cache_arguments(parser: argparse.ArgumentParser) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    if args.command in _PLANNED:
-        print(
-            f"bjlab {args.command}: not implemented yet -- see "
-            f"{_PLANNED[args.command]} for the planned behavior",
-            file=sys.stderr,
-        )
-        return 2
     try:
-        handler = {"ev": _run_ev, "strategy": _run_strategy, "deviations": _run_deviations}
+        handler = {
+            "ev": _run_ev,
+            "strategy": _run_strategy,
+            "deviations": _run_deviations,
+            "sim": _run_sim,
+            "session": _run_session,
+        }
         return handler[args.command](args)
     except (ValueError, OSError) as error:
         print(f"bjlab {args.command}: {error}", file=sys.stderr)
@@ -182,7 +203,7 @@ def _run_deviations(args: argparse.Namespace) -> int:
     from .strategy import (
         deviations_key,
         describe_rules,
-        generate_deviations,
+        insurance_index,
         render_deviations,
     )
 
@@ -197,17 +218,26 @@ def _run_deviations(args: argparse.Namespace) -> int:
             file=sys.stderr,
             flush=True,
         )
-    chart = generate_deviations(
-        rules, counts, store,
-        progress=lambda tc: print(f"  pricing TC {tc:+d}", file=sys.stderr, flush=True),
-    )
+    chart = _deviation_chart(rules, store, counts)
 
     print(render_deviations(chart))
+    print()
+    print(f"Insurance: take it at TC >= {insurance_index(rules):+.2f}")
     if args.json:
         Path(args.json).write_text(
             json.dumps(chart.to_dict(), indent=1, sort_keys=True), encoding="utf-8"
         )
     return 0
+
+
+def _deviation_chart(rules: Rules, store, counts=None):
+    from .strategy import generate_deviations
+    from .strategy.deviations import DEFAULT_TRUE_COUNTS
+
+    return generate_deviations(
+        rules, counts or DEFAULT_TRUE_COUNTS, store,
+        progress=lambda tc: print(f"  pricing TC {tc:+d}", file=sys.stderr, flush=True),
+    )
 
 
 def _parse_count_range(text: str) -> tuple[int, ...]:
@@ -218,6 +248,129 @@ def _parse_count_range(text: str) -> tuple[int, ...]:
     if lo > 0 or hi < 0:
         raise ValueError("--counts must include 0, where basic strategy is read off")
     return tuple(range(lo, hi + 1))
+
+
+# --------------------------------------------------------------------------
+# bjlab sim
+# --------------------------------------------------------------------------
+
+def _run_sim(args: argparse.Namespace) -> int:
+    from .strategy import describe_rules
+
+    result = _simulate(args)
+    rules = result.config.rules
+    print(f"{result.config.n_rounds:,} rounds, heads-up -- {describe_rules(rules)}, "
+          f"{rules.penetration:.0%} penetration")
+    print()
+    print(f"  {'TC':>4}  {'share':>7}  {'EV':>8}  {'+/-':>7}  {'SD':>5}")
+    shown = [b for b in result.buckets if b.n_rounds >= _MIN_ROUNDS_SHOWN]
+    for b in shown:
+        print(f"  {b.true_count:>+4d}  {b.frequency:>7.2%}  {b.ev_per_round:>+8.4f}  "
+              f"{b.ev_standard_error:>7.4f}  {b.var_per_round ** 0.5:>5.3f}")
+    hidden = len(result.buckets) - len(shown)
+    if hidden:
+        print(f"  ({hidden} rarer counts with under {_MIN_ROUNDS_SHOWN:,} rounds each not shown)")
+    print()
+    print(f"Flat-bet EV: {result.ev_per_round:+.4f} per round")
+    print("EV and SD per round of one unit, by floored true count at bet time; "
+          "+/- is the EV's standard error.")
+    if args.json:
+        Path(args.json).write_text(
+            json.dumps(result.to_dict(), indent=1), encoding="utf-8"
+        )
+    return 0
+
+
+# Counts seen fewer times than this are pure noise in a printed table
+# (they are still in the --json output, and Layer 4 still uses them).
+_MIN_ROUNDS_SHOWN = 1_000
+
+
+def _simulate(args: argparse.Namespace):
+    """Fetch or run the sim the arguments describe, deriving (or fetching)
+    the charts it plays first."""
+    from .sim import SimConfig, simulate
+    from .strategy import basic_strategy_key, describe_rules, generate_basic_strategy
+
+    rules = _load_rules(args)
+    store = _open_store(args)
+    if store.get(basic_strategy_key(rules)) is None:
+        print(f"Deriving basic strategy for {describe_rules(rules)} (about a minute)...",
+              file=sys.stderr, flush=True)
+    chart = generate_basic_strategy(rules, store)
+    deviations = None
+    if args.deviations:
+        print("Fetching the deviation chart (30+ min if not cached)...",
+              file=sys.stderr, flush=True)
+        deviations = _deviation_chart(rules, store)
+    print(f"Dealing {args.rounds:,} rounds...", file=sys.stderr, flush=True)
+    return simulate(SimConfig(rules, args.rounds, args.seed), chart, deviations, store)
+
+
+# --------------------------------------------------------------------------
+# bjlab session
+# --------------------------------------------------------------------------
+
+def _run_session(args: argparse.Namespace) -> int:
+    from .session import BetSpread, derive_session_stats, optimal_spread
+    from .sim import SimResult
+
+    if args.sim:
+        sim = SimResult.from_dict(json.loads(Path(args.sim).read_text(encoding="utf-8")))
+    else:
+        sim = _simulate(args)
+
+    if args.kelly:
+        spread = optimal_spread(
+            sim, args.bankroll,
+            unit=args.unit or args.min_bet,
+            min_bet=args.min_bet,
+            max_bet=args.max_bet,
+            fractional_kelly=args.kelly_fraction,
+            wong_out=args.wong_out,
+        )
+    else:
+        spread = BetSpread(_parse_spread(args.spread))
+
+    stats = derive_session_stats(
+        sim, spread, bankroll=args.bankroll, rounds_per_hour=args.rounds_per_hour
+    )
+
+    title = f"{args.kelly_fraction:g} Kelly spread" if args.kelly else "Spread"
+    print(f"{title} (true count -> wager):")
+    keys = sorted(spread.bets)
+    for i, tc in enumerate(keys):
+        if i == 0 and len(keys) > 1:
+            label = f"<= {tc:+d}"
+        elif i == len(keys) - 1:
+            label = f">= {tc:+d}"
+        else:
+            label = f"   {tc:+d}"
+        print(f"  TC {label}  {spread.bets[tc]:>10,.2f}")
+    print()
+    print(f"  EV per round  {stats.ev_per_round:>12,.2f}   "
+          f"({stats.advantage:+.2%} of the average bet, {stats.average_bet:,.2f})")
+    print(f"  SD per round  {stats.std_per_round:>12,.2f}")
+    print(f"  EV per hour   {stats.ev_per_hour:>12,.2f}   "
+          f"at {stats.rounds_per_hour:g} rounds an hour")
+    print(f"  SD per hour   {stats.std_per_hour:>12,.2f}")
+    if stats.n0_rounds == float("inf"):
+        print(f"  N0            {'--':>12}   (no edge)")
+    else:
+        print(f"  N0            {stats.n0_rounds:>12,.0f}   rounds "
+              f"({stats.n0_hours:,.0f} hours)")
+    print(f"  Risk of ruin  {stats.risk_of_ruin:>12.2%}   on a bankroll of {args.bankroll:,.2f}")
+    return 0
+
+
+def _parse_spread(text: str) -> dict[int, float]:
+    try:
+        return {int(tc): float(bet) for tc, bet in json.loads(text).items()}
+    except (ValueError, AttributeError):
+        raise ValueError(
+            "--spread must be a JSON object of true count -> wager, "
+            f'e.g. {{"1": 25, "3": 100}}; got {text!r}'
+        ) from None
 
 
 # --------------------------------------------------------------------------

@@ -29,12 +29,6 @@ def test_no_command_is_an_error():
     assert e.value.code == 2
 
 
-@pytest.mark.parametrize("command", [["sim"], ["session"]])
-def test_planned_commands_report_not_implemented(command, capsys):
-    assert main(command) == 2
-    assert "not implemented" in capsys.readouterr().err
-
-
 def test_ev_prices_a_hand(capsys):
     assert main(["ev", "--hand", "A,7", "--upcard", "6"]) == 0
     out = capsys.readouterr().out
@@ -98,3 +92,57 @@ def test_strategy_serves_a_cached_chart(tmp_path, capsys):
     assert "Deriving" not in captured.err  # served from the cache
     assert "hard 16" in captured.out and "Rh" in captured.out
     assert json.loads(out_json.read_text(encoding="utf-8"))["table"] == golden["table"]
+
+
+def _seed_basic_strategy(cache_dir):
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    JsonStore(cache_dir).put(basic_strategy_key(Rules()), golden)
+
+
+def test_sim_runs_and_saves_results(tmp_path, capsys):
+    _seed_basic_strategy(tmp_path)
+    out_json = tmp_path / "sim.json"
+    args = ["sim", "--rounds", "3000", "--cache-dir", str(tmp_path), "--json", str(out_json)]
+    assert main(args) == 0
+    captured = capsys.readouterr()
+    assert "Deriving" not in captured.err
+    assert "3,000 rounds" in captured.out and "Flat-bet EV" in captured.out
+    saved = json.loads(out_json.read_text(encoding="utf-8"))
+    assert saved["n_rounds"] == 3000 and saved["buckets"]
+
+
+def test_session_from_a_saved_sim(tmp_path, capsys):
+    _seed_basic_strategy(tmp_path)
+    sim_json = tmp_path / "sim.json"
+    main(["sim", "--rounds", "3000", "--cache-dir", str(tmp_path), "--json", str(sim_json)])
+    capsys.readouterr()
+
+    spread = json.dumps({"0": 10, "2": 50})
+    assert main(["session", "--sim", str(sim_json), "--bankroll", "5000",
+                 "--spread", spread]) == 0
+    out = capsys.readouterr().out
+    assert "TC >= +2" in out and "Risk of ruin" in out and "N0" in out
+
+
+def test_session_kelly_runs_the_sim_itself(tmp_path, capsys):
+    _seed_basic_strategy(tmp_path)
+    args = ["session", "--rounds", "50000", "--cache-dir", str(tmp_path),
+            "--bankroll", "10000", "--kelly", "--min-bet", "10", "--wong-out"]
+    assert main(args) == 0
+    assert "0.5 Kelly spread" in capsys.readouterr().out
+
+
+def test_session_needs_a_spread_or_kelly(capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["session", "--bankroll", "1000"])
+    assert e.value.code == 2
+
+
+def test_session_rejects_a_bad_spread(tmp_path, capsys):
+    _seed_basic_strategy(tmp_path)
+    sim_json = tmp_path / "sim.json"
+    main(["sim", "--rounds", "1000", "--cache-dir", str(tmp_path), "--json", str(sim_json)])
+    capsys.readouterr()
+    assert main(["session", "--sim", str(sim_json), "--bankroll", "1000",
+                 "--spread", "[1, 2]"]) == 1
+    assert "--spread" in capsys.readouterr().err
