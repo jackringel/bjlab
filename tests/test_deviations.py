@@ -10,7 +10,13 @@ import pytest
 
 from bjlab import Action, Rank, Rules
 from bjlab.ev import ActionEVs
-from bjlab.strategy import Deviation, DeviationChart, cell_deviations, render_deviations
+from bjlab.strategy import (
+    Deviation,
+    DeviationChart,
+    cell_deviations,
+    insurance_index,
+    render_deviations,
+)
 from bjlab.strategy.deviations import find_deviations
 
 KEY = ("hard", 16, Rank.TEN)
@@ -112,7 +118,7 @@ def test_fifteen_against_a_ten_stands_at_plus_four():
     assert deviation.index == pytest.approx(4, abs=1)
 
 
-# The Illustrious 18 less insurance (which bjlab does not price yet), as
+# The Illustrious 18 less insurance (tested on its own below), as
 # published for multi-deck S17 games: the play taken at or beyond the
 # index, and the index. Indexes below zero are where basic strategy's
 # stand gives way to a hit.
@@ -135,6 +141,19 @@ ILLUSTRIOUS_18 = [
     ("hard", 12, Rank.SIX, Action.HIT, -1),
     ("hard", 13, Rank.THREE, Action.HIT, -2),
 ]
+
+def test_insurance_index_is_the_first_illustrious_play():
+    # Published: insure at TC +3. The exact crossing for a full six-deck
+    # pool is where tens are a third of the unseen cards: 40*(311/288 - 1).
+    assert insurance_index(Rules()) == pytest.approx(40 * (311 / 288 - 1))
+    assert insurance_index(Rules()) == pytest.approx(3, abs=1)
+
+
+def test_insurance_index_moves_with_pool_size():
+    # The dealer's ace is a bigger share of a small pool, so fewer decks
+    # need less count to make insurance pay.
+    assert insurance_index(Rules(), decks_remaining=1.0) < insurance_index(Rules())
+
 
 # The "Fab 4" surrender indexes, same game with late surrender.
 FAB_4 = [

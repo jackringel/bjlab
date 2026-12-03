@@ -22,6 +22,7 @@ from . import actions as _actions
 from . import dealer as _dealer
 from .actions import ActionEVs, action_evs
 from .dealer import DealerDistribution, dealer_distribution
+from .insurance import insurance_ev
 
 
 def clear_caches() -> None:
@@ -40,5 +41,6 @@ __all__ = [
     "action_evs",
     "DealerDistribution",
     "dealer_distribution",
+    "insurance_ev",
     "clear_caches",
 ]

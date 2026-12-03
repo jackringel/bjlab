@@ -4,8 +4,8 @@ Runs Layer 1 across every spot to produce a ``StrategyChart`` (basic
 strategy, fresh-shoe composition) and a ``DeviationChart`` (where the
 optimal action flips as the composition shifts with the true count).
 Charts are cached by ``rules.stable_id()``. Basic strategy is validated in
-tests against the published chart; deviations will be validated against
-the Illustrious 18.
+tests against the published chart; deviations (and the insurance index)
+against the Illustrious 18.
 """
 
 from .basic import (
@@ -24,6 +24,7 @@ from .deviations import (
     cell_deviations,
     deviations_key,
     generate_deviations,
+    insurance_index,
 )
 from .render import cell_code, describe_rules, render_chart, render_deviations
 
@@ -41,6 +42,7 @@ __all__ = [
     "cell_deviations",
     "deviations_key",
     "generate_deviations",
+    "insurance_index",
     "cell_code",
     "describe_rules",
     "render_chart",

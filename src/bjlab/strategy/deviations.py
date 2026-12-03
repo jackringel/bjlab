@@ -28,7 +28,7 @@ from typing import Callable, Literal, Mapping, Sequence
 
 from ..core import Action, Rank, Rules
 from ..core.counting import composition_for_true_count
-from ..ev import ActionEVs
+from ..ev import ActionEVs, insurance_ev
 from ..store import Store
 from .basic import (
     ChartKey,
@@ -188,6 +188,24 @@ def cell_deviations(
         for tc in sorted(set(true_counts) | {0})
     }
     return find_deviations(curves)
+
+
+def insurance_index(rules: Rules, decks_remaining: float | None = None) -> float:
+    """The true count at or above which insurance is a good bet.
+
+    Insurance is not a chart cell -- it is one yes/no decision against an
+    ace -- so it gets its own search, on the same count-shifted shoes as
+    the chart: the expected shoe at a true count, less the dealer's ace,
+    priced by Layer 1's ``insurance_ev``. That EV is exactly linear in the
+    true count (the share of tens is), so two counts pin the crossing down
+    exactly. Six decks: about +3.2, against the published +3.
+    """
+    def ev_at(tc: float) -> float:
+        shoe = composition_for_true_count(rules, tc, decks_remaining)
+        return insurance_ev(shoe.remove(Rank.ACE))
+
+    low, high = ev_at(0), ev_at(10)
+    return 10 * (-low) / (high - low)
 
 
 def deviations_key(

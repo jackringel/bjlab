@@ -4,7 +4,13 @@ import pytest
 
 from bjlab import Action, Composition, DecisionContext, Hand, Rank, Rules
 from bjlab.core import advance_total
-from bjlab.ev import ActionEVs, DealerDistribution, action_evs, dealer_distribution
+from bjlab.ev import (
+    ActionEVs,
+    DealerDistribution,
+    action_evs,
+    dealer_distribution,
+    insurance_ev,
+)
 from bjlab.store import InMemoryStore
 
 S17 = Rules(dealer_hits_soft_17=False)
@@ -307,3 +313,11 @@ def test_a_store_caches_the_answer():
     assert first == action_evs(ctx, store)
     assert first == action_evs(ctx)
     assert len(store._data) == 1
+
+
+def test_insurance_ev():
+    # Off the top of six decks, less the dealer's ace: 96 tens in 311 cards.
+    shoe = Composition.from_decks(6).remove(Rank.ACE)
+    assert insurance_ev(shoe) == pytest.approx(3 * 96 / 311 - 1)
+    assert insurance_ev(only(Rank.TEN)) == pytest.approx(2.0)  # always pays 2:1
+    assert insurance_ev(only(Rank.FIVE)) == pytest.approx(-1.0)
