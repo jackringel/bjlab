@@ -127,7 +127,7 @@ def test_session_from_a_saved_sim(tmp_path, capsys):
 def test_session_kelly_runs_the_sim_itself(tmp_path, capsys):
     _seed_basic_strategy(tmp_path)
     args = ["session", "--rounds", "50000", "--cache-dir", str(tmp_path),
-            "--bankroll", "10000", "--kelly", "--min-bet", "10", "--wong-out"]
+            "--bankroll", "10000", "--kelly", "--min-bet", "10"]
     assert main(args) == 0
     assert "0.5 Kelly spread" in capsys.readouterr().out
 

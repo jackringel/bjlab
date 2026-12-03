@@ -163,3 +163,6 @@ def test_kelly_spread_validation():
         optimal_spread(SIM, 1_000, unit=5, min_bet=50, max_bet=25)
     with pytest.raises(ValueError):
         optimal_spread(SIM, 1_000, unit=5, min_rounds=10**9)
+    losing = fake_sim((0, 1.0, -0.005, 1.3, 1_000_000))
+    with pytest.raises(ValueError, match="edge"):
+        optimal_spread(losing, 1_000, unit=5, wong_out=True)

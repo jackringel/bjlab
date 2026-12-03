@@ -126,4 +126,9 @@ def optimal_spread(
             wager = min(wager, max_bet)
         ramp = max(ramp, wager)
         bets[bucket.true_count] = ramp
+    if ramp == 0:
+        raise ValueError(
+            "no well-sampled true count shows an edge, so a wong-out spread "
+            "never bets; run a longer sim"
+        )
     return BetSpread(bets)
