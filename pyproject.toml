@@ -44,3 +44,4 @@ bjlab = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: takes about a minute; skipped unless pytest is run with --runslow"]
