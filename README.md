@@ -16,13 +16,14 @@ bjlab's goals are the opposite:
   rules and deck composition, so it is cached under a stable key and
   recomputed only when missing.
 
-> **Status: Layers 1-2 working.** The exact EV engine prices any hand
+> **Status: all four layers working.** The exact EV engine prices any hand
 > against any upcard; basic strategy derived from it reproduces the
 > published 6-deck H17 chart cell for cell, and Hi-Lo deviations derived
-> from it land within one count of every Illustrious 18 index (insurance
-> aside). The closed-form bankroll math is done; the shoe simulator
-> (Layer 3) and session stats (Layer 4) are specified in-source but not yet
-> implemented. See [DESIGN.md](DESIGN.md) for the architecture and roadmap.
+> from it land within one count of every Illustrious 18 index. The shoe
+> simulator plays those charts and reproduces the game's published house
+> edge; the session layer turns its per-count results into EV/hr, risk of
+> ruin, N0 and Kelly bet spreads. See [DESIGN.md](DESIGN.md) for the
+> architecture, the modelling decisions, and the roadmap.
 
 ## The layer stack
 
@@ -45,7 +46,7 @@ pip install -e ".[dev]"
 
 Requires Python 3.11+.
 
-## Quickstart (what works today)
+## Quickstart
 
 ```python
 from bjlab import Rules, Hand, Rank, Composition
@@ -89,6 +90,19 @@ from bjlab.strategy import price_cell, cell_deviations
 price_cell("soft", 18, Rank.TWO, rules)       # the EVs behind "double, else stand"
 cell_deviations("hard", 16, Rank.TEN, Rules(late_surrender=False), range(-1, 3))
 # -> STAND at TC >= +0.65 (the famous "16 v T at 0")
+
+# Layer 3: play the chart through shoes, bucketed by true count.
+from bjlab.sim import SimConfig, simulate
+from bjlab.store import JsonStore
+store = JsonStore()                           # ~/.bjlab/cache
+sim = simulate(SimConfig(rules, n_rounds=1_000_000, seed=0), store=store)
+sim.ev_per_round                              # flat-bet edge, about -0.5%
+
+# Layer 4: what a spread is worth, or the Kelly spread for a bankroll.
+from bjlab.session import derive_session_stats, optimal_spread
+spread = optimal_spread(sim, 10_000, unit=10, max_bet=200, fractional_kelly=0.5)
+stats = derive_session_stats(sim, spread, bankroll=10_000, rounds_per_hour=100)
+stats.ev_per_hour, stats.risk_of_ruin, stats.n0_hours
 ```
 
 ## CLI
@@ -98,12 +112,16 @@ bjlab --help
 bjlab ev --hand A,7 --upcard 6       # Layer 1: every action's EV, best first
 bjlab strategy                       # Layer 2: basic strategy (~1 min, then cached)
 bjlab deviations                     # Layer 2: Hi-Lo index plays (slow, then cached)
-bjlab sim --rounds 1000000           # Layer 3 (planned)
-bjlab session --bankroll 10000       # Layer 4 (planned)
+bjlab sim --rounds 1000000 --json sim.json     # Layer 3: EV and frequency by true count
+bjlab session --sim sim.json --bankroll 10000 --spread '{"0": 0, "1": 10, "2": 40, "4": 100}'
+bjlab session --sim sim.json --bankroll 10000 --kelly --min-bet 10 --max-bet 200
 ```
 
 Every command takes `--rules rules.json` (any subset of `Rules` fields)
-and `--decks N`.
+and `--decks N`. `sim` and `session` play basic strategy unless given
+`--deviations` (which derives the deviation chart first, 30+ min the
+first time). Per-count numbers are Monte Carlo estimates: for a spread you
+would actually bet, simulate 10M+ rounds.
 
 ## Testing
 
@@ -113,8 +131,9 @@ pytest --runslow                     # + whole-chart regeneration and the Illust
 pytest tests/test_hand.py::test_hard_and_soft_totals   # one test
 ```
 
-Basic strategy is validated against the published chart, and deviations
-against the Illustrious 18 and Fab 4.
+Basic strategy is validated against the published chart, deviations
+against the Illustrious 18 and Fab 4, and the simulator against the
+game's published house edge.
 
 ## License
 

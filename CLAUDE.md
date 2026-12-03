@@ -22,6 +22,8 @@ pytest tests/test_hand.py::test_hard_and_soft_totals   # run one test
 bjlab ev --hand A,7 --upcard 6    # price one hand (Layer 1)
 bjlab strategy                    # basic-strategy chart; ~1 min first time, then cached
 bjlab deviations                  # Hi-Lo index plays; 30+ min first time, then cached
+bjlab sim --rounds 1000000 --json sim.json             # Layer 3, ~10 s per 1M rounds
+bjlab session --sim sim.json --bankroll 10000 --kelly  # Layer 4
 ```
 
 Charts cache to `~/.bjlab/cache` (`--cache-dir`, `--no-cache`). If the EV
@@ -53,19 +55,16 @@ the engine's job).
 - `src/bjlab/store/` — fetch-or-compute cache (`InMemoryStore`, `JsonStore`)
 - `src/bjlab/cli.py` — argparse CLI (`bjlab` console script)
 
-**Implemented and tested**: all of `core` (including
-`composition_for_true_count` and `DecisionContext.available_actions`),
-`store`, Layer 1 (`dealer_distribution`, `action_evs`), Layer 2
-(`generate_basic_strategy`, `generate_deviations`, chart rendering), the
-closed-form bankroll math in `session` (`BetSpread`, `kelly_fraction`,
-`risk_of_ruin`, `n0`), and the `ev` / `strategy` / `deviations` CLI
-commands. **Stubs** (raise `NotImplementedError`, with the planned
-algorithm specified in their docstrings): `Shoe`, `simulate`,
-`derive_session_stats`, `optimal_spread`, the `sim` / `session` CLI
-commands. Insurance is not modelled anywhere yet (DESIGN.md roadmap). When
-implementing a stub, follow its docstring spec, keep the math documented
-in-source (see `session/risk.py` for the template), and check off the
-DESIGN.md roadmap.
+**Everything is implemented and tested**: `core` (incl. `Shoe`), `store`,
+Layer 1 (`dealer_distribution`, `action_evs`, `insurance_ev`), Layer 2
+(`generate_basic_strategy`, `generate_deviations`, `insurance_index`,
+rendering), Layer 3 (`simulate`: `player.py` counts and decides,
+`round.py` deals and settles one round, `engine.py` loops and buckets),
+Layer 4 (`derive_session_stats`, `optimal_spread`, `kelly_fraction`,
+`risk_of_ruin`, `n0`), and every CLI command. Open items and the
+modelling simplifications (heads-up, perfect counter, Monte Carlo
+per-count EVs) are in DESIGN.md's decisions log and roadmap. Keep new
+math documented in-source (see `session/risk.py` for the template).
 
 Layer 1 is the hot path: `ev/dealer.py:_draw` and `ev/actions.py` run on
 raw count tuples with process-wide `lru_cache` memos. Charts are generated
@@ -77,8 +76,11 @@ upcard-major to keep those memos warm -- keep that ordering if you touch
 - Tests mirror modules (`tests/test_<module>.py`); every implemented behavior
   gets a test, and stubs have tests asserting `NotImplementedError` — replace
   those when implementing. Layer 2 output is validated against the
-  published basic-strategy chart and the Illustrious 18; anything taking
-  more than a few seconds is marked `@pytest.mark.slow`.
+  published basic-strategy chart and the Illustrious 18; Layer 3 round
+  settlement with stacked shoes (`Shoe.stacked`) and the flat-bet house
+  edge. Anything taking more than a few seconds is marked
+  `@pytest.mark.slow`; sim tests use the golden chart in `tests/data/`
+  rather than deriving one.
 - Keep files ASCII/UTF-8. README.md is read by pip as the package
   description, so it must stay clean UTF-8 (this broke the build once —
   avoid writing files via PowerShell redirection, which emits UTF-16 by

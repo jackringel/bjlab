@@ -130,6 +130,35 @@ conversion, bucket each round by the floored true count at bet time.
 `TrueCountBucket` stats are per one-unit flat bet; bet sizing is applied
 later so one sim serves many spreads.
 
+Three modules, smallest first:
+
+- `player.py` — what the counter knows and decides. `Counter` keeps the
+  Hi-Lo running count of every card the player has seen; the true count
+  divides by unseen cards (the undealt shoe plus the face-down hole card).
+  `Player` plays `StrategyChart.best_legal`, overridden by a
+  `DeviationChart` entry when one triggers and is legal, and insures at the
+  Layer 2 insurance index. The player never sees an EV.
+- `round.py` — one heads-up round in casino order (deal, insurance, early
+  surrender, naturals/peek, play incl. splits, dealer draws, settle). Its
+  rules mirror Layer 1's so the sim plays the game the charts were derived
+  for. Legality comes from `DecisionContext.available_actions`, as
+  everywhere else.
+- `engine.py` — the loop: reshuffle at the cut card, record each round's
+  net result under the floored bet-time true count, tally mean and sample
+  variance per count. Seeded results are cached (`sim:` + rules id, rounds,
+  seed, and a fingerprint of the charts played).
+
+**Validation.** Stacked-shoe tests settle every path by hand (naturals,
+peek, doubles, splits incl. aces, late/early surrender, no-hole-card
+blackjack, insurance, deviations). `--runslow` checks the flat-bet house
+edge of the 6-deck H17/DAS/LS game (published ~0.5–0.6%), variance ~1.3
+per round, and an edge that climbs about 0.5% per true count.
+
+**Cost and noise.** ~10 µs a round in pure Python: 1M rounds ≈ 10 s. The
+noise is the real constraint: per-count EV has standard error
+`sqrt(var/n)`, ~1% at a count seen in 1% of a million rounds — the size of
+the edge itself. Per-count numbers want 10M+ rounds.
+
 ### Layer 4: session/bankroll math (`bjlab.session`)
 
 Combines sim buckets with a `BetSpread` (a step function of floored true
@@ -142,9 +171,17 @@ used (all documented in-source with assumptions):
 - N0: `Var / EV²` rounds (`risk.py`).
 - Overall variance across counts via the law of total variance (`stats.py`).
 
+"Per round" is per round *observed*: a round the spread sits out (bet 0)
+still takes table time. N0 is infinite and RoR is 1 for a spread with no
+edge.
+
 The reverse direction — derive an optimal spread from bankroll + sim results
-via (fractional) Kelly, respecting betting increments and max bet — lives in
-`betting.optimal_spread`.
+via (fractional) Kelly — lives in `betting.optimal_spread`. Per count:
+`fraction · bankroll · EV/Var`, rounded down to the betting increment,
+clamped to the table's min/max, and min bet (or 0 with `wong_out`) at
+negative counts. Two guards against sim noise: counts with fewer than
+`min_rounds` samples get no entry (`BetSpread` clamps them to the nearest
+measured count), and the ramp never decreases as the count rises.
 
 **"Layer 5" was folded into Layer 4**: rather than a separate
 overall-vs-session bankroll layer, there is one bankroll and spreads are
@@ -241,6 +278,39 @@ filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
   suite checks a generated golden chart against the published one and
   re-derives a sample of cells live, so EV-math drift still fails fast.
 
+- **2026-12-03** Layer 3 plays **heads-up** (one seat, no other players)
+  with **no burn card**. Other players at the table change how many rounds
+  a shoe yields at each count, so this shifts the count frequencies
+  slightly; adding seats would be a `SimConfig` field.
+- **2026-12-03** The simulated counter is **perfect**: exact true count
+  (unseen cards, not estimated decks) compared against exact, unrounded
+  deviation indexes. Real counters estimate decks and use integer indexes;
+  modelling that error is future work.
+- **2026-12-03** Per-count EV/variance in Layer 3 is **measured by Monte
+  Carlo**, as specified, not priced exactly from Layer 2. An exact
+  per-count round EV would need a whole-round calculator (Layer 1 prices a
+  decision, not a round) and would still need the sim for count
+  frequencies; it would remove the per-count noise. Worth revisiting.
+- **2026-12-03** `simulate(deviations=None)` plays **basic strategy only**
+  (the stub said it would generate deviations too). Deriving the deviation
+  chart takes 30+ min, so it is opt-in (`bjlab sim --deviations`). Playing
+  deviations includes insurance; basic strategy never insures.
+- **2026-12-03** Insurance: `insurance_ev` (Layer 1, `3·P(ten) − 1`),
+  `insurance_index` (Layer 2, exact crossing on the count-shifted shoe:
+  +3.19 at six decks vs. the published +3). Even money is the same bet.
+- **2026-12-03** A shoe that runs out mid-round (only at penetrations no
+  casino deals) voids the round as a misdeal and reshuffles.
+- **2026-12-03** Rounds the spread sits out still pass table time, i.e.
+  wonging is modelled as back-counting at the same table speed, not as
+  leaving and finding a fresh shoe.
+- **2026-12-03** Kelly spreads are per-count, independent Kelly bets on
+  the sim's measured EV/Var, with a monotone ramp and a minimum-sample
+  filter (see Layer 4). Bet constraints: increment, min bet, max bet,
+  wong-out. A max-spread ratio is just `max_bet = ratio · min_bet`.
+- **2026-12-03** `Shoe` deals but does not count (counting is the
+  player's job, and `core.counting` already imports `core.deck`).
+  `GameState` was removed: the sim keeps its round state locally.
+
 ## Roadmap
 
 - [x] `dealer_distribution`: exact dealer recursion (H17/S17, peek).
@@ -248,14 +318,14 @@ filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
 - [x] `generate_basic_strategy` + tests against published charts.
 - [x] `composition_for_true_count` + `generate_deviations` + tests against
       the Illustrious 18 (all but insurance) and the Fab 4.
-- [ ] Insurance: `insurance_ev` in Layer 1 (`3·P(ten) − 1` per unit
-      insured), the insurance index in Layer 2 (published +3), and the
-      decision in Layer 3. It is the single most valuable index play and is
-      currently unmodelled.
-- [ ] `Shoe` + `simulate` (Monte Carlo, seeded, cached). Plays basic via
-      `StrategyChart.best_legal`, deviations via `DeviationChart.action_at`.
-- [ ] `derive_session_stats` + `optimal_spread` (fractional Kelly, increments).
+- [x] Insurance: `insurance_ev` in Layer 1, `insurance_index` in Layer 2,
+      the decision in Layer 3.
+- [x] `Shoe` + `simulate` (Monte Carlo, seeded, cached).
+- [x] `derive_session_stats` + `optimal_spread` (fractional Kelly, increments).
+- [ ] Multi-seat tables, burn cards, and imperfect counters (deck
+      estimation, integer indexes) in the sim.
+- [ ] Exact per-count round EV (would de-noise Layer 3's per-count stats).
 - [ ] Chart/data plotting (matplotlib): EV-vs-count curves per cell are
       already one `price_cell` call per count.
 - [x] CLI: `bjlab ev`, `bjlab strategy`, `bjlab deviations`.
-- [ ] CLI: `bjlab sim`, `bjlab session`.
+- [x] CLI: `bjlab sim`, `bjlab session`.
