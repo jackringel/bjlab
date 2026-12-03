@@ -6,8 +6,8 @@ EV/hand, EV/hour, variance, risk of ruin, N0 -- and, in reverse, an optimal
 (Kelly) bet spread for a bankroll. "Layer 5" (overall vs. session bankroll)
 is folded in here: one bankroll, sized session by session.
 
-The closed-form pieces (Kelly fraction, risk of ruin, N0) are implemented
-now and usable standalone -- you can plug in numbers from any source.
+The closed-form pieces (Kelly fraction, risk of ruin, N0) are usable
+standalone -- you can plug in numbers from any source.
 """
 
 from .betting import BetSpread, kelly_fraction, optimal_spread
