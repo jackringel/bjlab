@@ -1,15 +1,18 @@
 """Deck compositions: what is left to be dealt.
 
 Layer 1 conditions its exact math on a ``Composition``; Layer 2 derives
-deviations by re-running Layer 2 under count-shifted compositions (see
+deviations by re-running Layer 1 under count-shifted compositions (see
 ``bjlab.core.counting.composition_for_true_count``); Layer 3 deals from a
-``Shoe`` that owns a mutable composition plus penetration bookkeeping.
+``Shoe``, a shuffled physical shoe with a cut card.
 """
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
+from typing import Iterable
 
+from .rules import Rules
 from .types import Rank
 
 CARDS_PER_DECK = 52
@@ -98,14 +101,74 @@ class Composition:
         return Composition(remove_one(self.counts, rank - 1))
 
 
-class Shoe:
-    """Mutable dealing shoe for Layer 3 simulation. (Planned.)
+class ShoeExhausted(Exception):
+    """Raised when a round needs a card and the shoe has none left.
 
-    Will own an RNG, deal cards by mutating an internal ``Composition``,
-    track the running count and penetration, and reshuffle per ``Rules``.
-    The Layer 3 engine (``bjlab.sim``) drives it; nothing below Layer 3
-    should ever need one.
+    Cannot happen at realistic penetrations; the sim treats it as a
+    misdeal (the round is voided and the shoe reshuffled).
     """
 
-    def __init__(self, rules, seed: int | None = None) -> None:
-        raise NotImplementedError("Shoe is built alongside bjlab.sim (Layer 3)")
+
+class Shoe:
+    """Mutable dealing shoe for Layer 3 simulation.
+
+    Holds ``rules.n_decks`` shuffled decks and deals them in order. The cut
+    card sits at ``rules.penetration`` of the way through: once it has been
+    reached, ``needs_shuffle`` turns true and the dealer reshuffles before
+    the next round (the round in progress is always finished first).
+
+    The shoe deals cards; it does not count them. Counting is something the
+    *player* does with the cards they see, so it lives in ``bjlab.sim``.
+    Nothing below Layer 3 should ever need a ``Shoe`` -- the exact layers
+    reason about ``Composition``s instead.
+    """
+
+    def __init__(self, rules: Rules, seed: int | None = None) -> None:
+        self.rules = rules
+        self._rng = random.Random(seed)
+        self._fresh = [rank for rank in Rank for _ in range(int(_PER_DECK[rank]) * rules.n_decks)]
+        self._cut = round(rules.penetration * len(self._fresh))
+        self.shuffle()
+
+    @staticmethod
+    def stacked(rules: Rules, cards: Iterable[Rank]) -> "Shoe":
+        """A shoe that deals exactly ``cards``, in order, before its first
+        reshuffle. For setting up a specific round in tests."""
+        shoe = Shoe(rules, seed=0)
+        shoe._load(list(cards))
+        return shoe
+
+    def shuffle(self) -> None:
+        """Gather every card and shuffle a full shoe."""
+        cards = list(self._fresh)
+        self._rng.shuffle(cards)
+        self._load(cards)
+
+    def deal(self) -> Rank:
+        if self._next >= len(self._cards):
+            raise ShoeExhausted("the shoe ran out of cards mid-round")
+        card = self._cards[self._next]
+        self._next += 1
+        self._left[card - 1] -= 1
+        return card
+
+    @property
+    def cards_left(self) -> int:
+        return len(self._cards) - self._next
+
+    @property
+    def needs_shuffle(self) -> bool:
+        """True once the cut card has come out."""
+        return self._next >= self._cut
+
+    @property
+    def composition(self) -> Composition:
+        """What is still undealt, as a ``Composition``."""
+        return Composition(tuple(self._left))
+
+    def _load(self, cards: list[Rank]) -> None:
+        self._cards = cards
+        self._next = 0
+        self._left = [0] * len(Rank)
+        for card in cards:
+            self._left[card - 1] += 1

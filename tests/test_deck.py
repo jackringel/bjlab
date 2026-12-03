@@ -1,6 +1,7 @@
 import pytest
 
-from bjlab import Composition, Rank
+from bjlab import Composition, Rank, Rules, Shoe
+from bjlab.core import ShoeExhausted
 
 
 def test_from_decks_counts():
@@ -53,3 +54,44 @@ def test_invalid_counts():
         Composition((1, 2, 3))  # wrong length
     with pytest.raises(ValueError):
         Composition(tuple([-1] + [0] * 9))
+
+
+def test_shoe_deals_every_card_of_a_full_shoe():
+    rules = Rules(n_decks=2)
+    shoe = Shoe(rules, seed=1)
+    assert shoe.composition == Composition.from_decks(2)
+    dealt = [shoe.deal() for _ in range(104)]
+    assert Composition(tuple(dealt.count(r) for r in Rank)) == Composition.from_decks(2)
+    assert shoe.cards_left == 0
+    with pytest.raises(ShoeExhausted):
+        shoe.deal()
+
+
+def test_shoe_composition_tracks_what_is_left():
+    shoe = Shoe(Rules(n_decks=1), seed=2)
+    card = shoe.deal()
+    assert shoe.composition == Composition.from_decks(1).remove(card)
+
+
+def test_shoe_cut_card():
+    shoe = Shoe(Rules(n_decks=1, penetration=0.5), seed=3)
+    for _ in range(25):
+        shoe.deal()
+    assert not shoe.needs_shuffle
+    shoe.deal()  # the 26th card reaches the cut
+    assert shoe.needs_shuffle
+    shoe.shuffle()
+    assert not shoe.needs_shuffle and shoe.cards_left == 52
+
+
+def test_shoe_is_reproducible_by_seed():
+    a, b = Shoe(Rules(), seed=7), Shoe(Rules(), seed=7)
+    assert [a.deal() for _ in range(50)] == [b.deal() for _ in range(50)]
+
+
+def test_stacked_shoe_deals_in_order():
+    cards = [Rank.ACE, Rank.TEN, Rank.FIVE]
+    shoe = Shoe.stacked(Rules(), cards)
+    assert [shoe.deal() for _ in range(3)] == cards
+    with pytest.raises(ShoeExhausted):
+        shoe.deal()

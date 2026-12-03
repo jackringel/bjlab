@@ -13,7 +13,7 @@ def test_every_module_imports():
 
 def test_core_is_globally_accessible():
     from bjlab import (  # noqa: F401
-        Action, Composition, DecisionContext, GameState, Hand, Rank, Rules, Shoe,
+        Action, Composition, DecisionContext, Hand, Rank, Rules, Shoe,
     )
 
 

@@ -1,8 +1,8 @@
-"""Decision and game state.
+"""Decision state.
 
 ``DecisionContext`` is the complete input to Layer 1: everything that
-determines the EV of each action for one hand at one moment. ``GameState``
-will be the Layer 3 engine's mutable table state.
+determines the EV of each action for one hand at one moment. It is also
+how the Layer 3 sim asks which actions are legal mid-round.
 """
 
 from __future__ import annotations
@@ -108,11 +108,3 @@ class DecisionContext:
             return False
         return True
 
-
-class GameState:
-    """Mutable round state for the Layer 3 engine. (Planned.)
-
-    Will hold the shoe, each seat's hands and bets, the dealer's hand, and
-    the running count. Deliberately unspecified until the engine exists --
-    ``bjlab.sim`` owns its lifecycle and will define what it needs.
-    """
