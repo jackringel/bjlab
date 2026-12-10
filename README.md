@@ -39,7 +39,7 @@ strategy chart, or run a full sim.
 ```bash
 git clone https://github.com/jackringel/bjlab
 cd bjlab
-pip install -e ".[dev]"
+pip install -e ".[dev]"        # or ".[dev,ui]" for the browser UI
 ```
 
 Requires Python 3.11+.
@@ -113,6 +113,9 @@ bjlab deviations                     # Layer 2: Hi-Lo index plays (slow, then ca
 bjlab sim --rounds 1000000 --json sim.json     # Layer 3: EV and frequency by true count
 bjlab session --sim sim.json --bankroll 10000 --spread '{"0": 0, "1": 10, "2": 40, "4": 100}'
 bjlab session --sim sim.json --bankroll 10000 --kelly --min-bet 10 --max-bet 200
+bjlab sim --players 5 --seat 3                 # a table of five, you in the middle
+bjlab charts                                   # every chart saved so far
+bjlab charts 1 --html chart.html               # one of them as a colour-coded page
 ```
 
 Every command takes `--rules rules.json` (any subset of `Rules` fields)
@@ -121,10 +124,24 @@ and `--decks N`. `sim` and `session` play basic strategy unless given
 first time). Per-count numbers are Monte Carlo estimates: for a spread you
 would actually bet, simulate 10M+ rounds.
 
+`python -m bjlab ...` works the same as `bjlab ...`.
+
+## Browser UI
+
+```bash
+pip install -e ".[ui]"
+bjlab ui
+```
+
+Opens a page with the game rules and table (players, seat, speed) in the
+sidebar and one tab per layer: price a hand, see the strategy chart
+(hover a cell for its EVs), run a simulation, turn it into EV/hr and risk
+of ruin for your own spread or a Kelly one, and browse saved charts.
+
 ## Testing
 
 ```bash
-pytest                               # fast suite, a few seconds
+pytest                               # fast suite, ~10 seconds
 pytest --runslow                     # + whole-chart regeneration and the Illustrious 18
 pytest tests/test_hand.py::test_hard_and_soft_totals   # one test
 ```

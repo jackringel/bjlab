@@ -15,16 +15,20 @@ design conclusions are reached.**
 
 ```powershell
 .venv\Scripts\Activate.ps1        # activate the local Python 3.14 venv
-pip install -e ".[dev]"           # editable install + pytest (canonical setup)
-pytest                            # fast suite (~5 s)
+pip install -e ".[dev,ui]"        # editable install + pytest + Streamlit (canonical setup)
+pytest                            # fast suite (~10 s; the UI tests skip without Streamlit)
 pytest --runslow                  # + whole-chart regeneration and the I18 (~5 min)
 pytest tests/test_hand.py::test_hard_and_soft_totals   # run one test
 bjlab ev --hand A,7 --upcard 6    # price one hand (Layer 1)
 bjlab strategy                    # basic-strategy chart; ~1 min first time, then cached
 bjlab deviations                  # Hi-Lo index plays; 30+ min first time, then cached
-bjlab sim --rounds 1000000 --json sim.json             # Layer 3, ~10 s per 1M rounds
+bjlab charts                      # list saved charts; `bjlab charts 1 --html c.html`
+bjlab sim --rounds 1000000 --json sim.json             # Layer 3, ~10 s per 1M rounds per seat
 bjlab session --sim sim.json --bankroll 10000 --kelly  # Layer 4
+bjlab ui                          # Streamlit UI in the browser
 ```
+
+`python -m bjlab ...` is the same as `bjlab ...`.
 
 Charts cache to `~/.bjlab/cache` (`--cache-dir`, `--no-cache`). If the EV
 math changes on purpose, refresh the golden chart with
@@ -54,14 +58,19 @@ the engine's job).
 - `src/bjlab/session/` — Layer 4: bet spreads, Kelly, risk of ruin, N0
 - `src/bjlab/store/` — fetch-or-compute cache (`InMemoryStore`, `JsonStore`)
 - `src/bjlab/cli.py` — argparse CLI (`bjlab` console script)
+- `src/bjlab/ui/app.py` — Streamlit UI; a front end like the CLI (calls
+  every layer, computes nothing itself). Streamlit is the optional `ui`
+  extra.
 
 **Everything is implemented and tested**: `core` (incl. `Shoe`), `store`,
 Layer 1 (`dealer_distribution`, `action_evs`, `insurance_ev`), Layer 2
 (`generate_basic_strategy`, `generate_deviations`, `insurance_index`,
-rendering), Layer 3 (`simulate`: `player.py` counts and decides,
-`round.py` deals and settles one round, `engine.py` loops and buckets),
-Layer 4 (`derive_session_stats`, `optimal_spread`, `kelly_fraction`,
-`risk_of_ruin`, `n0`), and every CLI command. Open items and the
+text/HTML rendering, `saved_charts`), Layer 3 (`simulate`: `player.py`
+counts and decides, `round.py` deals and settles one round at a table of
+1–7 seats, `engine.py` loops and buckets), Layer 4
+(`derive_session_stats`, `optimal_spread`, `kelly_fraction`,
+`risk_of_ruin`, `n0`, `typical_rounds_per_hour`), every CLI command, and
+the UI. Open items and the
 modelling simplifications (heads-up, perfect counter, Monte Carlo
 per-count EVs) are in DESIGN.md's decisions log and roadmap. Keep new
 math documented in-source (see `session/risk.py` for the template).
@@ -80,7 +89,8 @@ upcard-major to keep those memos warm -- keep that ordering if you touch
   settlement with stacked shoes (`Shoe.stacked`) and the flat-bet house
   edge. Anything taking more than a few seconds is marked
   `@pytest.mark.slow`; sim tests use the golden chart in `tests/data/`
-  rather than deriving one.
+  rather than deriving one. UI tests drive `ui/app.py` headlessly with
+  Streamlit's `AppTest` against a temp cache (`BJLAB_CACHE_DIR`).
 - Keep files ASCII/UTF-8. README.md is read by pip as the package
   description, so it must stay clean UTF-8 (this broke the build once —
   avoid writing files via PowerShell redirection, which emits UTF-16 by

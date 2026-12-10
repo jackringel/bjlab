@@ -120,6 +120,21 @@ regenerates all of it). Rule changes move exactly the cells they should
 except insurance, and the Fab 4 surrenders, are re-derived within one count
 of their published values (`--runslow`).
 
+**Keying.** Charts are generated, labelled and cached under
+`strategy_rules(rules)`: the rules with `penetration` and
+`insurance_offered` reset to their defaults, since neither moves a cell.
+A sim at a different penetration reuses the chart instead of re-deriving it
+(a minute for basic strategy, 30+ for deviations).
+
+**Viewing.** `library.saved_charts(store)` lists every saved chart, grouped
+by ruleset (`Store.keys(prefix)` finds them; `JsonStore` reads each file's
+key, since filenames are hashes). `render.py` prints a chart as text;
+`html.py` draws it as a colour-coded table with each cell's EVs, and any
+index plays, on hover. Its five play colours were checked all-pairs with
+the data-viz palette validator; no five hues pass against a dark
+background, so the chart always sits on its own light card, and every
+cell carries its code so colour is never the only signal.
+
 ### Layer 3: simulation (`bjlab.sim`)
 
 The exact layers can't cheaply give the *distribution of table states over
@@ -138,23 +153,34 @@ Three modules, smallest first:
   `Player` plays `StrategyChart.best_legal`, overridden by a
   `DeviationChart` entry when one triggers and is legal, and insures at the
   Layer 2 insurance index. The player never sees an EV.
-- `round.py` — one heads-up round in casino order (deal, insurance, early
-  surrender, naturals/peek, play incl. splits, dealer draws, settle). Its
-  rules mirror Layer 1's so the sim plays the game the charts were derived
-  for. Legality comes from `DecisionContext.available_actions`, as
-  everywhere else.
+- `round.py` — one round in casino order (deal, insurance, early
+  surrender, naturals/peek, play incl. splits, dealer draws, settle) at a
+  table of 1–7 seats, first base first. Every seat is dealt, played and
+  counted; only the counter's seat is settled. The dealer draws whenever
+  any seat is still in, so those cards count even when the counter's hand
+  settled early. Its rules mirror Layer 1's so the sim plays the game the
+  charts were derived for. Legality comes from
+  `DecisionContext.available_actions`, as everywhere else.
 - `engine.py` — the loop: reshuffle at the cut card, record each round's
   net result under the floored bet-time true count, tally mean and sample
-  variance per count. Seeded results are cached (`sim:` + rules id, rounds,
-  seed, and a fingerprint of the charts played).
+  variance per count. `SimConfig.players` and `seat` set the table (default
+  heads-up; the counter defaults to the last seat); other seats play basic
+  strategy and never insure. Seeded results are cached (`sim:` + rules id,
+  rounds, seed, table, and a fingerprint of the charts played).
 
 **Validation.** Stacked-shoe tests settle every path by hand (naturals,
 peek, doubles, splits incl. aces, late/early surrender, no-hole-card
 blackjack, insurance, deviations). `--runslow` checks the flat-bet house
 edge of the 6-deck H17/DAS/LS game (published ~0.5–0.6%), variance ~1.3
-per round, and an edge that climbs about 0.5% per true count.
+per round, an edge that climbs about 0.5% per true count, and a flat-bet
+edge that other players at the table leave unchanged. Against the real
+derived deviation chart (5M rounds each way, 2026-12-10): deviations and
+insurance lift flat-bet EV from −0.55% to −0.42%, the gain concentrated at
+the extremes (+1.55% ± 0.45% per round at TC ≥ +5, +0.35% ± 0.19% at
+TC ≤ −3, nothing measurable near zero).
 
-**Cost and noise.** ~10 µs a round in pure Python: 1M rounds ≈ 10 s. The
+**Cost and noise.** ~10 µs a round per seat in pure Python: 1M rounds
+heads-up ≈ 10 s. The
 noise is the real constraint: per-count EV has standard error
 `sqrt(var/n)`, ~1% at a count seen in 1% of a million rounds — the size of
 the edge itself. Per-count numbers want 10M+ rounds.
@@ -173,7 +199,9 @@ used (all documented in-source with assumptions):
 
 "Per round" is per round *observed*: a round the spread sits out (bet 0)
 still takes table time. N0 is infinite and RoR is 1 for a spread with no
-edge.
+edge. Table speed is an input; `typical_rounds_per_hour(players)` =
+`420 / (players + 1)` is the default, matching the commonly quoted speed
+table (209 rounds an hour heads-up, 52 at a full table) to within a round.
 
 The reverse direction — derive an optimal spread from bankroll + sim results
 via (fractional) Kelly — lives in `betting.optimal_spread`. Per count:
@@ -196,6 +224,21 @@ layer-specific parts (composition, hand, upcard, spot flags for Layer 1;
 n_rounds/seed/chart ids for Layer 3). Stores move JSON payloads only; each
 layer owns its object↔dict serialization. `JsonStore` hashes keys into
 filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
+
+### Front ends: CLI and UI
+
+Neither computes anything; both call the layers and share one cache.
+
+- `cli.py` — one subcommand per layer (`ev`, `strategy`, `deviations`,
+  `charts`, `sim`, `session`), plus `ui`. `python -m bjlab` is the same.
+- `ui/app.py` — a Streamlit page (optional `ui` extra): the sidebar holds
+  every `Rules` field and the table (players, seat, speed), one tab per
+  layer plus the saved-chart browser. Streamlit re-runs the script on
+  every click, so anything slow is read back from the cache. Deviation
+  charts (30+ min) are derived by a background `bjlab deviations` process
+  that survives page reloads. `bjlab ui` runs Streamlit headless (its first
+  run otherwise stops to ask for an email address) and opens the browser
+  itself once the server answers.
 
 ## Conventions (important! breaking these breaks the stack)
 
@@ -311,6 +354,23 @@ filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
   player's job, and `core.counting` already imports `core.deck`).
   `GameState` was removed: the sim keeps its round state locally.
 
+- **2026-12-10** Other players at the table (`SimConfig.players`, 1–7):
+  they play basic strategy, never insure, and matter only for the cards
+  they take and show. The counter sits at third base by default (sees the
+  most cards before acting); `seat` moves them. Speed follows table size
+  via `typical_rounds_per_hour` unless given.
+- **2026-12-10** Charts are keyed on `strategy_rules(rules)`, dropping
+  `penetration` and `insurance_offered` (neither moves a cell). Default
+  rules keep their old keys, so existing caches stay valid.
+- **2026-12-10** Charts are drawn as HTML, not matplotlib: one renderer
+  serves both `bjlab charts --html` and the UI, and hover can show each
+  cell's EVs. Colours: hit green, stand red, double blue, split aqua,
+  surrender yellow, always on a light card (see Layer 2).
+- **2026-12-10** UI on Streamlit, as an optional extra so the core package
+  stays light. The simulation inputs are plain widgets, not a form:
+  choosing settings shows any saved result at once, and Run computes only
+  what is missing.
+
 ## Roadmap
 
 - [x] `dealer_distribution`: exact dealer recursion (H17/S17, peek).
@@ -322,10 +382,13 @@ filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
       the decision in Layer 3.
 - [x] `Shoe` + `simulate` (Monte Carlo, seeded, cached).
 - [x] `derive_session_stats` + `optimal_spread` (fractional Kelly, increments).
-- [ ] Multi-seat tables, burn cards, and imperfect counters (deck
-      estimation, integer indexes) in the sim.
+- [x] Multi-seat tables (other players, your seat, table speed).
+- [ ] Burn cards and imperfect counters (deck estimation, integer
+      indexes) in the sim.
 - [ ] Exact per-count round EV (would de-noise Layer 3's per-count stats).
 - [ ] Chart/data plotting (matplotlib): EV-vs-count curves per cell are
       already one `price_cell` call per count.
 - [x] CLI: `bjlab ev`, `bjlab strategy`, `bjlab deviations`.
 - [x] CLI: `bjlab sim`, `bjlab session`.
+- [x] Saved-chart browser (`bjlab charts`, HTML charts) and the browser UI
+      (`bjlab ui`).
