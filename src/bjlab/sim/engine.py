@@ -15,15 +15,36 @@ from .player import Counter, Player
 from .round import play_round
 
 
+MAX_SEATS = 7
+
+
 @dataclass(frozen=True)
 class SimConfig:
+    """One sim: the game, how long to run it, and who is at the table.
+
+    ``players`` counts every seat taken, yours included. ``seat`` is yours,
+    counted from first base (1, dealt and played first); the default is
+    the last seat, third base, where you see every other player's cards
+    before you act. Other players play basic strategy and never insure.
+    """
+
     rules: Rules
     n_rounds: int = 1_000_000
     seed: int | None = None
+    players: int = 1
+    seat: int | None = None
 
     def __post_init__(self) -> None:
         if self.n_rounds < 1:
             raise ValueError("n_rounds must be positive")
+        if not 1 <= self.players <= MAX_SEATS:
+            raise ValueError(f"players must be between 1 and {MAX_SEATS}")
+        if self.seat is not None and not 1 <= self.seat <= self.players:
+            raise ValueError("seat must be between 1 and the number of players")
+
+    @property
+    def your_seat(self) -> int:
+        return self.players if self.seat is None else self.seat
 
 
 @dataclass(frozen=True)
@@ -67,6 +88,8 @@ class SimResult:
             "rules": self.config.rules.to_dict(),
             "n_rounds": self.config.n_rounds,
             "seed": self.config.seed,
+            "players": self.config.players,
+            "seat": self.config.seat,
             "buckets": [
                 {
                     "true_count": b.true_count,
@@ -85,6 +108,9 @@ class SimResult:
             rules=Rules(**payload["rules"]),
             n_rounds=payload["n_rounds"],
             seed=payload["seed"],
+            # Results saved before the sim had other players were heads-up.
+            players=payload.get("players", 1),
+            seat=payload.get("seat"),
         )
         return SimResult(
             config=config,
@@ -100,12 +126,14 @@ def simulate(
 ) -> SimResult:
     """Run the Monte Carlo shoe sim.
 
-    Deals ``config.n_rounds`` rounds heads-up from a ``Shoe``, reshuffling
-    at the cut card (``rules.penetration``). Every hand is played per
-    ``strategy`` (generated from Layer 2 -- or fetched from ``store`` --
-    when not supplied), overridden by ``deviations`` when given. Playing
-    deviations includes the insurance index (``strategy.insurance_index``);
-    without them the player plays basic strategy and never insures.
+    Deals ``config.n_rounds`` rounds from a ``Shoe``, reshuffling at the
+    cut card (``rules.penetration``), to a table of ``config.players``
+    seats. Your hands are played per ``strategy`` (generated from Layer 2
+    -- or fetched from ``store`` -- when not supplied), overridden by
+    ``deviations`` when given. Playing deviations includes the insurance
+    index (``strategy.insurance_index``); without them you play basic
+    strategy and never insure. Other seats always play basic strategy:
+    they matter only for the cards they take and show.
 
     Each round is recorded under its floored true count *at the moment of
     betting* (before the deal), which is the count a bet spread keys on.
@@ -145,11 +173,16 @@ def sim_key(
     digest = hashlib.sha256(
         json.dumps(charts, sort_keys=True).encode("utf-8")
     ).hexdigest()[:16]
-    return f"sim:{config.rules.stable_id()}:{config.n_rounds}:{config.seed}:{digest}"
+    table = f"{config.players}p{config.your_seat}"
+    return f"sim:{config.rules.stable_id()}:{config.n_rounds}:{config.seed}:{table}:{digest}"
 
 
 def _run(config: SimConfig, player: Player) -> SimResult:
     rules = config.rules
+    you = config.your_seat - 1
+    others = Player(chart=player.chart)  # basic strategy, never insures
+    seats = [player if i == you else others for i in range(config.players)]
+
     shoe = Shoe(rules, config.seed)
     counter = Counter()
     tallies: dict[int, _Tally] = defaultdict(_Tally)
@@ -161,7 +194,7 @@ def _run(config: SimConfig, player: Player) -> SimResult:
             counter.reset()
         bet_count = math.floor(counter.true_count(shoe.cards_left))
         try:
-            result = play_round(shoe, counter, player, rules)
+            result = play_round(shoe, counter, seats, rules, you=you)
         except ShoeExhausted:
             # Only at penetrations no casino deals: void the round as a
             # misdeal and start a fresh shoe.

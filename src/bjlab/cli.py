@@ -70,8 +70,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_sim_arguments(se)
     se.add_argument("--bankroll", type=float, required=True)
-    se.add_argument("--rounds-per-hour", type=float, default=100.0,
-                    help="table speed (default 100; heads-up ~200, full table ~60)")
+    se.add_argument("--rounds-per-hour", type=float,
+                    help="table speed (default: a rule of thumb for --players, "
+                         "about 210 heads-up and 52 at a full table)")
     how = se.add_mutually_exclusive_group(required=True)
     how.add_argument(
         "--spread", metavar="JSON",
@@ -103,6 +104,10 @@ def _add_sim_arguments(parser: argparse.ArgumentParser) -> None:
                         help="rounds to deal (default 1,000,000)")
     parser.add_argument("--seed", type=int, default=0,
                         help="RNG seed; same seed, same result (default 0)")
+    parser.add_argument("--players", type=int, default=1,
+                        help="seats taken at the table, yours included (default 1, heads-up)")
+    parser.add_argument("--seat", type=int,
+                        help="your seat, 1 = first base (default: the last seat, third base)")
     parser.add_argument(
         "--deviations", action="store_true",
         help="play Hi-Lo deviations and insurance, not just basic strategy "
@@ -320,8 +325,8 @@ def _run_sim(args: argparse.Namespace) -> int:
 
     result = _simulate(args)
     rules = result.config.rules
-    print(f"{result.config.n_rounds:,} rounds, heads-up -- {describe_rules(rules)}, "
-          f"{rules.penetration:.0%} penetration")
+    print(f"{result.config.n_rounds:,} rounds, {_describe_table(result.config)} -- "
+          f"{describe_rules(rules)}, {rules.penetration:.0%} penetration")
     print()
     print(f"  {'TC':>4}  {'share':>7}  {'EV':>8}  {'+/-':>7}  {'SD':>5}")
     shown = [b for b in result.buckets if b.n_rounds >= _MIN_ROUNDS_SHOWN]
@@ -365,7 +370,14 @@ def _simulate(args: argparse.Namespace):
               file=sys.stderr, flush=True)
         deviations = _deviation_chart(rules, store)
     print(f"Dealing {args.rounds:,} rounds...", file=sys.stderr, flush=True)
-    return simulate(SimConfig(rules, args.rounds, args.seed), chart, deviations, store)
+    config = SimConfig(rules, args.rounds, args.seed, players=args.players, seat=args.seat)
+    return simulate(config, chart, deviations, store)
+
+
+def _describe_table(config) -> str:
+    if config.players == 1:
+        return "heads-up"
+    return f"{config.players} players, you in seat {config.your_seat}"
 
 
 # --------------------------------------------------------------------------
@@ -373,7 +385,12 @@ def _simulate(args: argparse.Namespace):
 # --------------------------------------------------------------------------
 
 def _run_session(args: argparse.Namespace) -> int:
-    from .session import BetSpread, derive_session_stats, optimal_spread
+    from .session import (
+        BetSpread,
+        derive_session_stats,
+        optimal_spread,
+        typical_rounds_per_hour,
+    )
     from .sim import SimResult
 
     if args.sim:
@@ -393,9 +410,8 @@ def _run_session(args: argparse.Namespace) -> int:
     else:
         spread = BetSpread(_parse_spread(args.spread))
 
-    stats = derive_session_stats(
-        sim, spread, bankroll=args.bankroll, rounds_per_hour=args.rounds_per_hour
-    )
+    speed = args.rounds_per_hour or typical_rounds_per_hour(sim.config.players)
+    stats = derive_session_stats(sim, spread, bankroll=args.bankroll, rounds_per_hour=speed)
 
     title = f"{args.kelly_fraction:g} Kelly spread" if args.kelly else "Spread"
     print(f"{title} (true count -> wager):")
@@ -413,7 +429,7 @@ def _run_session(args: argparse.Namespace) -> int:
           f"({stats.advantage:+.2%} of the average bet, {stats.average_bet:,.2f})")
     print(f"  SD per round  {stats.std_per_round:>12,.2f}")
     print(f"  EV per hour   {stats.ev_per_hour:>12,.2f}   "
-          f"at {stats.rounds_per_hour:g} rounds an hour")
+          f"at {stats.rounds_per_hour:.0f} rounds an hour ({_describe_table(sim.config)})")
     print(f"  SD per hour   {stats.std_per_hour:>12,.2f}")
     if stats.n0_rounds == float("inf"):
         print(f"  N0            {'--':>12}   (no edge)")

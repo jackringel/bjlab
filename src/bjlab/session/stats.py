@@ -45,6 +45,22 @@ class SessionStats:
         return self.n0_rounds / self.rounds_per_hour
 
 
+def typical_rounds_per_hour(players: int) -> float:
+    """A rule-of-thumb table speed for ``players`` seats:
+
+        rounds_per_hour = 420 / (players + 1)
+
+    i.e. the dealer gets through about 420 hands an hour, the dealer's own
+    hand included. That reproduces the commonly quoted speed table -- 209
+    rounds an hour heads-up, 139 with two players, down to 52 at a full
+    table of seven -- to within a round. Real tables vary a lot (dealer,
+    shuffle machine, chatty players), so a measured speed beats this.
+    """
+    if players < 1:
+        raise ValueError("players must be at least 1")
+    return 420.0 / (players + 1)
+
+
 def derive_session_stats(
     sim: "SimResult",
     spread: BetSpread,
@@ -71,8 +87,9 @@ def derive_session_stats(
     mixture (the standard approximation; consecutive rounds in one shoe
     are correlated through the count).
 
-    ``rounds_per_hour`` is the knob for crew size and table speed:
-    heads-up play is ~200 rounds an hour, a full table ~60.
+    ``rounds_per_hour`` is the knob for crew size and table speed;
+    ``typical_rounds_per_hour`` gives a rule-of-thumb value per table size
+    (about 200 heads-up, about 50 at a full table).
     """
     if bankroll <= 0 or rounds_per_hour <= 0:
         raise ValueError("bankroll and rounds_per_hour must be positive")

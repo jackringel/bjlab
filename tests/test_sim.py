@@ -27,7 +27,7 @@ def play(cards, chart, rules=Rules(), running=0, **player_kwargs):
     counter.running = running
     player = Player(chart, **player_kwargs)
     shoe = Shoe.stacked(rules, cards)
-    return play_round(shoe, counter, player, rules), counter
+    return play_round(shoe, counter, [player], rules), counter
 
 
 # --------------------------------------------------------------------------
@@ -115,6 +115,41 @@ def test_counter_sees_every_card(chart):
     assert counter.running == sum(HILO_TAGS[c] for c in cards)
 
 
+def play_table(cards, chart, seats, you, rules=Rules()):
+    """Like ``play``, at a table of ``seats`` basic-strategy players."""
+    counter = Counter()
+    shoe = Shoe.stacked(rules, cards)
+    players = [Player(chart) for _ in range(seats)]
+    return play_round(shoe, counter, players, rules, you=you), counter, shoe
+
+
+def test_other_seats_are_dealt_first_and_counted(chart):
+    # Seat 1 (T,6 v T) surrenders; you, in seat 2, stand on 20 v 17.
+    cards = [T, T, T, R6, T, R7]
+    result, counter, shoe = play_table(cards, chart, seats=2, you=1)
+    assert result == 1.0
+    assert counter.running == sum(HILO_TAGS[c] for c in cards)
+    assert shoe.cards_left == 0
+
+
+def test_dealer_draws_for_other_players_after_your_blackjack(chart):
+    # You (seat 2) have a natural; seat 1 stands on 17, so the dealer's
+    # 16 still draws -- and you count the card.
+    cards = [T, A, R6, R7, T, T, R5]
+    result, counter, shoe = play_table(cards, chart, seats=2, you=1)
+    assert result == 1.5
+    assert shoe.cards_left == 0
+    assert counter.running == sum(HILO_TAGS[c] for c in cards)
+
+
+def test_first_base_is_dealt_first(chart):
+    # You, in seat 1, get the first and fourth cards (T,T); seat 2 gets
+    # 9,9, which stands against a ten. Dealer T,7.
+    cards = [T, R9, T, T, R9, R7]
+    result, _, shoe = play_table(cards, chart, seats=2, you=0)
+    assert result == 1.0 and shoe.cards_left == 0
+
+
 def test_counter_true_count():
     counter = Counter()
     counter.running = 6
@@ -162,6 +197,34 @@ def test_deep_penetration_voids_rounds_instead_of_crashing(chart):
 def test_sim_config_validation():
     with pytest.raises(ValueError):
         SimConfig(Rules(), n_rounds=0)
+    for players, seat in ((0, None), (8, None), (3, 4), (3, 0)):
+        with pytest.raises(ValueError):
+            SimConfig(Rules(), players=players, seat=seat)
+    assert SimConfig(Rules(), players=5).your_seat == 5   # third base by default
+    assert SimConfig(Rules(), players=5, seat=1).your_seat == 1
+
+
+def test_full_table_sim(chart):
+    config = SimConfig(Rules(), n_rounds=3_000, seed=2, players=5, seat=3)
+    result = simulate(config, chart)
+    assert sum(b.n_rounds for b in result.buckets) == 3_000
+    assert SimResult.from_dict(result.to_dict()) == result
+    assert sim_key(config, chart, None) != sim_key(
+        SimConfig(Rules(), n_rounds=3_000, seed=2), chart, None
+    )
+
+
+def test_old_saved_results_load_as_heads_up(chart):
+    payload = simulate(SimConfig(Rules(), n_rounds=500, seed=1), chart).to_dict()
+    del payload["players"], payload["seat"]
+    assert SimResult.from_dict(payload).config.players == 1
+
+
+@pytest.mark.slow
+def test_other_players_do_not_change_your_flat_bet_edge(chart):
+    # They take cards, but random ones: your edge off the top is the same.
+    config = SimConfig(Rules(), n_rounds=1_000_000, seed=13, players=5)
+    assert -0.0090 < simulate(config, chart).ev_per_round < -0.0020
 
 
 @pytest.mark.slow

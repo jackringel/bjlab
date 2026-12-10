@@ -167,3 +167,14 @@ def test_charts_rejects_a_bad_number(tmp_path, capsys):
     _seed_basic_strategy(tmp_path)
     assert main(["charts", "5", "--cache-dir", str(tmp_path)]) == 1
     assert "1 to 1" in capsys.readouterr().err
+
+
+def test_sim_and_session_at_a_full_table(tmp_path, capsys):
+    _seed_basic_strategy(tmp_path)
+    sim_json = tmp_path / "sim.json"
+    assert main(["sim", "--rounds", "2000", "--players", "5", "--seat", "2",
+                 "--cache-dir", str(tmp_path), "--json", str(sim_json)]) == 0
+    assert "5 players, you in seat 2" in capsys.readouterr().out
+    assert main(["session", "--sim", str(sim_json), "--bankroll", "1000",
+                 "--spread", '{"0": 10}']) == 0
+    assert "at 70 rounds an hour (5 players" in capsys.readouterr().out

@@ -12,7 +12,7 @@ standalone -- you can plug in numbers from any source.
 
 from .betting import BetSpread, kelly_fraction, optimal_spread
 from .risk import n0, risk_of_ruin
-from .stats import SessionStats, derive_session_stats
+from .stats import SessionStats, derive_session_stats, typical_rounds_per_hour
 
 __all__ = [
     "BetSpread",
@@ -22,4 +22,5 @@ __all__ = [
     "risk_of_ruin",
     "SessionStats",
     "derive_session_stats",
+    "typical_rounds_per_hour",
 ]

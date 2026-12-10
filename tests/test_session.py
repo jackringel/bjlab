@@ -10,6 +10,7 @@ from bjlab.session import (
     n0,
     optimal_spread,
     risk_of_ruin,
+    typical_rounds_per_hour,
 )
 from bjlab.sim import SimConfig, SimResult, TrueCountBucket
 
@@ -166,3 +167,10 @@ def test_kelly_spread_validation():
     losing = fake_sim((0, 1.0, -0.005, 1.3, 1_000_000))
     with pytest.raises(ValueError, match="edge"):
         optimal_spread(losing, 1_000, unit=5, wong_out=True)
+
+
+def test_typical_rounds_per_hour():
+    assert typical_rounds_per_hour(1) == 210
+    assert round(typical_rounds_per_hour(7)) == 52
+    with pytest.raises(ValueError):
+        typical_rounds_per_hour(0)
