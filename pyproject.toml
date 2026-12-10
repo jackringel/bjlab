@@ -26,6 +26,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+ui = ["streamlit>=1.40"]
 
 [project.scripts]
 bjlab = "bjlab.cli:main"

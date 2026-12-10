@@ -178,3 +178,24 @@ def test_sim_and_session_at_a_full_table(tmp_path, capsys):
     assert main(["session", "--sim", str(sim_json), "--bankroll", "1000",
                  "--spread", '{"0": 10}']) == 0
     assert "at 70 rounds an hour (5 players" in capsys.readouterr().out
+
+
+def test_ui_launches_streamlit_on_the_app(tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    launched = {}
+
+    class FakeServer:
+        def __init__(self, command, env):
+            launched["command"], launched["env"] = command, env
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr("bjlab.cli.subprocess.Popen", FakeServer)
+    args = ["ui", "--cache-dir", str(tmp_path), "--port", "8600", "--no-browser"]
+    assert main(args) == 0
+    command = launched["command"]
+    assert command[1:4] == ["-m", "streamlit", "run"]
+    assert command[4].endswith("app.py") and Path(command[4]).exists()
+    assert "--server.headless" in command and "8600" in command
+    assert launched["env"]["BJLAB_CACHE_DIR"] == str(tmp_path.resolve())

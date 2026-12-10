@@ -6,6 +6,7 @@
     bjlab charts      browse every chart saved so far     (Layer 2)
     bjlab sim         Monte Carlo shoe simulation         (Layer 3)
     bjlab session     bankroll math from sim output       (Layer 4)
+    bjlab ui          all of the above in the browser     (needs the ui extra)
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -87,6 +90,15 @@ def _build_parser() -> argparse.ArgumentParser:
     se.add_argument("--wong-out", action="store_true",
                     help="sit out negative counts instead of betting the minimum")
 
+    ui = sub.add_parser("ui", help='open the browser UI (needs: pip install -e ".[ui]")')
+    ui.add_argument(
+        "--cache-dir", metavar="DIR",
+        help="where computed artifacts are kept (default: ~/.bjlab/cache)",
+    )
+    ui.add_argument("--port", type=int, default=8501, help="local port to serve on (default 8501)")
+    ui.add_argument("--no-browser", action="store_true",
+                    help="just serve; don't open a browser tab")
+
     return parser
 
 
@@ -136,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
             "charts": _run_charts,
             "sim": _run_sim,
             "session": _run_session,
+            "ui": _run_ui,
         }
         return handler[args.command](args)
     except (ValueError, OSError) as error:
@@ -448,6 +461,62 @@ def _parse_spread(text: str) -> dict[int, float]:
             "--spread must be a JSON object of true count -> wager, "
             f'e.g. {{"1": 25, "3": 100}}; got {text!r}'
         ) from None
+
+
+# --------------------------------------------------------------------------
+# bjlab ui
+# --------------------------------------------------------------------------
+
+def _run_ui(args: argparse.Namespace) -> int:
+    """Serve ``bjlab/ui/app.py`` with Streamlit until interrupted (Ctrl+C).
+
+    Streamlit runs headless: otherwise its first run on a machine stops to
+    ask for an email address. So opening the browser is done here, once
+    the server answers.
+    """
+    try:
+        import streamlit  # noqa: F401
+    except ImportError:
+        raise ValueError(
+            'the UI needs Streamlit; install it with: pip install -e ".[ui]"'
+        ) from None
+
+    app = Path(__file__).parent / "ui" / "app.py"
+    command = [sys.executable, "-m", "streamlit", "run", str(app),
+               "--server.headless", "true",
+               "--server.port", str(args.port),
+               "--browser.gatherUsageStats", "false"]
+    env = dict(os.environ)
+    if args.cache_dir:
+        env["BJLAB_CACHE_DIR"] = str(Path(args.cache_dir).resolve())
+
+    server = subprocess.Popen(command, env=env)
+    url = f"http://localhost:{args.port}"
+    try:
+        if not args.no_browser and _wait_until_serving(url, server):
+            import webbrowser
+
+            webbrowser.open(url)
+        return server.wait()
+    except KeyboardInterrupt:
+        # Ctrl+C reaches the server too; let it shut down cleanly.
+        return server.wait()
+
+
+def _wait_until_serving(url: str, server: subprocess.Popen, timeout: float = 30.0) -> bool:
+    """Poll Streamlit's health check until it answers, the server exits,
+    or ``timeout`` seconds pass."""
+    import time
+    import urllib.request
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and server.poll() is None:
+        try:
+            with urllib.request.urlopen(f"{url}/_stcore/health", timeout=1):
+                return True
+        except OSError:
+            time.sleep(0.25)
+    return False
 
 
 # --------------------------------------------------------------------------
