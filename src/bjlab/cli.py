@@ -3,6 +3,7 @@
     bjlab ev          price one hand vs one upcard        (Layer 1)
     bjlab strategy    basic-strategy chart for a ruleset  (Layer 2)
     bjlab deviations  deviation chart for a ruleset       (Layer 2)
+    bjlab charts      browse every chart saved so far     (Layer 2)
     bjlab sim         Monte Carlo shoe simulation         (Layer 3)
     bjlab session     bankroll math from sim output       (Layer 4)
 """
@@ -44,6 +45,18 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     dv.add_argument("--json", metavar="PATH", help="also write the chart as JSON")
     _add_cache_arguments(dv)
+
+    ch = sub.add_parser("charts", help="list, print or export saved charts (Layer 2)")
+    ch.add_argument(
+        "number", type=int, nargs="?",
+        help="which saved ruleset to show (from the list); omit to list them all",
+    )
+    ch.add_argument("--html", metavar="PATH",
+                    help="write the chart as a colour-coded web page (hover cells for EVs)")
+    ch.add_argument(
+        "--cache-dir", metavar="DIR",
+        help="where computed artifacts are kept (default: ~/.bjlab/cache)",
+    )
 
     sm = sub.add_parser("sim", help="run the Monte Carlo shoe sim (Layer 3)")
     _add_sim_arguments(sm)
@@ -115,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
             "ev": _run_ev,
             "strategy": _run_strategy,
             "deviations": _run_deviations,
+            "charts": _run_charts,
             "sim": _run_sim,
             "session": _run_session,
         }
@@ -248,6 +262,53 @@ def _parse_count_range(text: str) -> tuple[int, ...]:
     if lo > 0 or hi < 0:
         raise ValueError("--counts must include 0, where basic strategy is read off")
     return tuple(range(lo, hi + 1))
+
+
+# --------------------------------------------------------------------------
+# bjlab charts
+# --------------------------------------------------------------------------
+
+def _run_charts(args: argparse.Namespace) -> int:
+    from .store import JsonStore
+    from .strategy import chart_page, render_chart, render_deviations, saved_charts
+
+    store = JsonStore(args.cache_dir)
+    saved = saved_charts(store)
+    if not saved:
+        print(f"No saved charts in {store.root} yet -- `bjlab strategy` makes one.")
+        return 0
+
+    if args.number is None:
+        print(f"Saved charts in {store.root}:")
+        print()
+        for i, entry in enumerate(saved, start=1):
+            kinds = []
+            if entry.basic is not None:
+                kinds.append("basic strategy")
+            if entry.deviations:
+                counts = entry.deviations[0].true_counts
+                kinds.append(f"deviations (TC {counts[0]:+d}..{counts[-1]:+d})")
+            print(f"  {i:>2}. {entry.description}")
+            print(f"      {', '.join(kinds)}")
+        print()
+        print("`bjlab charts N` prints one; add `--html chart.html` for a colour-coded page.")
+        return 0
+
+    if not 1 <= args.number <= len(saved):
+        raise ValueError(f"pick a number from 1 to {len(saved)} (`bjlab charts` lists them)")
+    entry = saved[args.number - 1]
+    deviations = entry.deviations[0] if entry.deviations else None
+    if entry.basic is not None:
+        print(render_chart(entry.basic))
+    if deviations is not None:
+        print()
+        print(render_deviations(deviations))
+    if args.html:
+        if entry.basic is None:
+            raise ValueError("this ruleset has deviations but no basic-strategy chart to draw")
+        Path(args.html).write_text(chart_page(entry.basic, deviations), encoding="utf-8")
+        print(f"\nWrote {args.html}", file=sys.stderr)
+    return 0
 
 
 # --------------------------------------------------------------------------

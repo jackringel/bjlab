@@ -24,11 +24,17 @@ from bjlab import Action, Hand, Rank, Rules
 from bjlab.ev import ActionEVs
 from bjlab.store import InMemoryStore
 from bjlab.strategy import (
+    Deviation,
+    DeviationChart,
     StrategyChart,
+    basic_strategy_key,
+    deviations_key,
     generate_basic_strategy,
     price_cell,
     render_chart,
     representative_hands,
+    saved_basic_strategies,
+    saved_deviation_charts,
 )
 from bjlab.strategy.render import cell_code
 
@@ -289,3 +295,33 @@ def test_rendered_chart_reads_like_the_published_one(golden):
     assert rows["hard 16"] == "S S S S S H H Rh Rh Rh".split()
     assert rows["soft 18"] == "Ds Ds Ds Ds Ds S S H H H".split()
     assert rows["8,8"] == "P P P P P P P P P Rp".split()
+
+
+def test_saved_charts_come_back_from_the_store():
+    store = InMemoryStore()
+    assert saved_basic_strategies(store) == [] and saved_deviation_charts(store) == []
+
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    store.put(basic_strategy_key(Rules()), golden)
+    deviations = DeviationChart(rules=Rules(), deviations=(Deviation(
+        key=("hard", 16, Rank.TEN), index=0.2, direction="at_or_above",
+        action=Action.STAND, basic_action=Action.HIT,
+    ),))
+    store.put(deviations_key(Rules(), deviations.true_counts, None), deviations.to_dict())
+    store.put("sim:unrelated", {"x": 1})
+
+    (chart,) = saved_basic_strategies(store)
+    assert chart.rules == Rules() and chart.table == StrategyChart.from_dict(golden).table
+    assert saved_deviation_charts(store) == [deviations]
+
+
+def test_charts_ignore_rules_that_never_move_a_cell():
+    deep = Rules(penetration=0.85, insurance_offered=False)
+    assert basic_strategy_key(deep) == basic_strategy_key(Rules())
+    assert deviations_key(deep, (0, 1), None) == deviations_key(Rules(), (0, 1), None)
+    assert basic_strategy_key(Rules(n_decks=2)) != basic_strategy_key(Rules())
+
+    # A cached default chart serves the deep-penetration request as-is.
+    store = InMemoryStore()
+    store.put(basic_strategy_key(Rules()), json.loads(GOLDEN.read_text(encoding="utf-8")))
+    assert generate_basic_strategy(deep, store).rules == Rules()

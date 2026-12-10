@@ -22,6 +22,11 @@ class Store:
     def put(self, key: str, value: Any) -> None:
         raise NotImplementedError
 
+    def keys(self, prefix: str = "") -> list[str]:
+        """Every stored key starting with ``prefix``, sorted -- how a layer
+        finds what it has already computed (e.g. every saved chart)."""
+        raise NotImplementedError
+
     def get_or_compute(self, key: str, compute: Callable[[], Any]) -> Any:
         """The fetch-or-compute pattern every layer uses: return the cached
         value if present, else compute, store, and return it."""
@@ -46,6 +51,9 @@ class InMemoryStore(Store):
         if value is None:
             raise ValueError("None cannot be stored (it is the miss sentinel)")
         self._data[key] = value
+
+    def keys(self, prefix: str = "") -> list[str]:
+        return sorted(k for k in self._data if k.startswith(prefix))
 
 
 class JsonStore(Store):
@@ -78,3 +86,17 @@ class JsonStore(Store):
             raise ValueError("None cannot be stored (it is the miss sentinel)")
         payload = json.dumps({"key": key, "value": value})
         self._path(key).write_text(payload, encoding="utf-8")
+
+    def keys(self, prefix: str = "") -> list[str]:
+        """Filenames are hashes, so this opens every file to read its key.
+        Files that are not store payloads (or were cut off mid-write) are
+        skipped."""
+        found = []
+        for path in self.root.glob("*.json"):
+            try:
+                key = json.loads(path.read_text(encoding="utf-8")).get("key")
+            except (OSError, ValueError, AttributeError):
+                continue
+            if isinstance(key, str) and key.startswith(prefix):
+                found.append(key)
+        return sorted(found)

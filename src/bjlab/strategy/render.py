@@ -20,7 +20,7 @@ from ..ev import ActionEVs
 from .basic import StrategyChart, chart_rows
 from .deviations import DeviationChart
 
-_LETTER = {
+ACTION_LETTERS = {
     Action.HIT: "H",
     Action.STAND: "S",
     Action.DOUBLE: "D",
@@ -30,18 +30,18 @@ _LETTER = {
 _NEEDS_FALLBACK = (Action.DOUBLE, Action.SURRENDER)
 _FALLBACKS = (Action.HIT, Action.STAND, Action.SPLIT)
 
-_UPCARD_LABELS = ("2", "3", "4", "5", "6", "7", "8", "9", "T", "A")
-_UPCARD_ORDER = (*(Rank(v) for v in range(2, 11)), Rank.ACE)
+UPCARD_LABELS = ("2", "3", "4", "5", "6", "7", "8", "9", "T", "A")
+UPCARD_ORDER = (*(Rank(v) for v in range(2, 11)), Rank.ACE)
 
 
 def cell_code(evs: ActionEVs) -> str:
     """Published-chart code for one cell: 'H', 'S', 'P', 'Dh', 'Rp', ..."""
     best = evs.optimal
     if best not in _NEEDS_FALLBACK:
-        return _LETTER[best]
+        return ACTION_LETTERS[best]
     options = {a: ev for a, ev in evs.as_dict().items() if a in _FALLBACKS}
     fallback = max(options, key=options.__getitem__)
-    return _LETTER[best] + _LETTER[fallback].lower()
+    return ACTION_LETTERS[best] + ACTION_LETTERS[fallback].lower()
 
 
 def render_chart(chart: StrategyChart) -> str:
@@ -50,7 +50,7 @@ def render_chart(chart: StrategyChart) -> str:
     lines = [
         f"Basic strategy -- {describe_rules(chart.rules)}",
         "",
-        "         " + "".join(f"{label:>4}" for label in _UPCARD_LABELS),
+        "         " + "".join(f"{label:>4}" for label in UPCARD_LABELS),
     ]
     previous_kind = None
     for kind, total in chart_rows():
@@ -58,11 +58,11 @@ def render_chart(chart: StrategyChart) -> str:
             lines.append("")
             previous_kind = kind
         cells = []
-        for upcard in _UPCARD_ORDER:
+        for upcard in UPCARD_ORDER:
             key = (kind, total, upcard)
             evs = chart.evs.get(key)
-            cells.append(cell_code(evs) if evs else _LETTER[chart.table[key]])
-        lines.append(f"{_row_label(kind, total):<9}" + "".join(f"{c:>4}" for c in cells))
+            cells.append(cell_code(evs) if evs else ACTION_LETTERS[chart.table[key]])
+        lines.append(f"{row_label(kind, total):<9}" + "".join(f"{c:>4}" for c in cells))
     lines += ["", _LEGEND]
     return "\n".join(lines)
 
@@ -78,7 +78,7 @@ def render_deviations(chart: DeviationChart) -> str:
     ]
     for d in chart.deviations:
         kind, total, upcard = d.key
-        spot = f"{_row_label(kind, total)} v {_UPCARD_LABELS[_UPCARD_ORDER.index(upcard)]}"
+        spot = f"{row_label(kind, total)} v {UPCARD_LABELS[UPCARD_ORDER.index(upcard)]}"
         sign = ">=" if d.direction == "at_or_above" else "<="
         lines.append(
             f"  {spot:<12} {d.action.value:<10} at TC {sign} {d.index:+5.1f}"
@@ -112,7 +112,7 @@ def describe_rules(rules: Rules) -> str:
     return ", ".join(parts)
 
 
-def _row_label(kind: str, total: int) -> str:
+def row_label(kind: str, total: int) -> str:
     if kind == "pair":
         card = "A" if total == 1 else ("T" if total == 10 else str(total))
         return f"{card},{card}"

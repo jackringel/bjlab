@@ -44,3 +44,21 @@ def test_json_store_get_or_compute(tmp_path):
     s = JsonStore(tmp_path)
     assert s.get_or_compute("k", lambda: "v") == "v"
     assert s.get_or_compute("k", lambda: pytest.fail("should not recompute")) == "v"
+
+
+def test_keys_by_prefix_in_memory():
+    s = InMemoryStore()
+    for key in ("strategy/basic:b", "strategy/basic:a", "sim:x"):
+        s.put(key, 1)
+    assert s.keys("strategy/basic:") == ["strategy/basic:a", "strategy/basic:b"]
+    assert len(s.keys()) == 3
+
+
+def test_keys_by_prefix_on_disk(tmp_path):
+    s = JsonStore(tmp_path)
+    s.put("strategy/basic:a", 1)
+    s.put("sim:x", 2)
+    (tmp_path / "stray.json").write_text("not json", encoding="utf-8")
+    (tmp_path / "list.json").write_text("[1, 2]", encoding="utf-8")
+    assert JsonStore(tmp_path).keys("strategy/") == ["strategy/basic:a"]
+    assert JsonStore(tmp_path).keys() == ["sim:x", "strategy/basic:a"]

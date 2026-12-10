@@ -10,7 +10,7 @@ published "total-dependent" chart is, derived rather than copied.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import combinations_with_replacement
 from typing import Iterator, Literal, Mapping, Sequence
@@ -25,6 +25,11 @@ Kind = Literal["hard", "soft", "pair"]
 # vs 9; ("pair", 8, Rank.SIX) -> 8,8 vs 6 (pairs keyed by the paired rank's
 # int value, aces = 1).
 ChartKey = tuple[Kind, int, Rank]
+
+_DEFAULT_RULES = Rules()
+
+# Store keys of basic-strategy charts start with this, then the rules id.
+BASIC_STRATEGY_PREFIX = "strategy/basic:"
 
 # Hard 4 and soft 12 only arise as 2,2 and A,A, which are usually split
 # rather than played -- but a player who has run out of splits still needs
@@ -135,6 +140,7 @@ def generate_basic_strategy(rules: Rules, store: Store | None = None) -> Strateg
     a full recursion, about a minute for a six-deck game -- so pass a
     ``store`` to keep the result.
     """
+    rules = strategy_rules(rules)
     if store is None:
         return _generate(rules)
     payload = store.get_or_compute(
@@ -143,9 +149,22 @@ def generate_basic_strategy(rules: Rules, store: Store | None = None) -> Strateg
     return StrategyChart.from_dict(payload)
 
 
+def strategy_rules(rules: Rules) -> Rules:
+    """``rules`` with the fields that never move a chart cell reset to
+    their defaults: penetration (where the cut card sits) and whether
+    insurance is offered. Charts are generated, labelled and cached under
+    these, so a sim at a different penetration reuses the same chart
+    rather than re-deriving it."""
+    return replace(
+        rules,
+        penetration=_DEFAULT_RULES.penetration,
+        insurance_offered=_DEFAULT_RULES.insurance_offered,
+    )
+
+
 def basic_strategy_key(rules: Rules) -> str:
     """Store key for the basic-strategy chart of ``rules``."""
-    return f"strategy/basic:{rules.stable_id()}"
+    return f"{BASIC_STRATEGY_PREFIX}{strategy_rules(rules).stable_id()}"
 
 
 def price_cell(

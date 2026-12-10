@@ -146,3 +146,24 @@ def test_session_rejects_a_bad_spread(tmp_path, capsys):
     assert main(["session", "--sim", str(sim_json), "--bankroll", "1000",
                  "--spread", "[1, 2]"]) == 1
     assert "--spread" in capsys.readouterr().err
+
+
+def test_charts_lists_prints_and_exports(tmp_path, capsys):
+    assert main(["charts", "--cache-dir", str(tmp_path)]) == 0
+    assert "No saved charts" in capsys.readouterr().out
+
+    _seed_basic_strategy(tmp_path)
+    assert main(["charts", "--cache-dir", str(tmp_path)]) == 0
+    listing = capsys.readouterr().out
+    assert "1. 6 decks, H17" in listing and "basic strategy" in listing
+
+    page = tmp_path / "chart.html"
+    assert main(["charts", "1", "--cache-dir", str(tmp_path), "--html", str(page)]) == 0
+    assert "hard 16" in capsys.readouterr().out
+    assert "<!doctype html>" in page.read_text(encoding="utf-8")
+
+
+def test_charts_rejects_a_bad_number(tmp_path, capsys):
+    _seed_basic_strategy(tmp_path)
+    assert main(["charts", "5", "--cache-dir", str(tmp_path)]) == 1
+    assert "1 to 1" in capsys.readouterr().err

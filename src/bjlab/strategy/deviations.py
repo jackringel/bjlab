@@ -37,11 +37,16 @@ from .basic import (
     encode_chart_key,
     price_cell,
     price_chart,
+    strategy_rules,
 )
 
 Direction = Literal["at_or_above", "at_or_below"]
 
 DEFAULT_TRUE_COUNTS = tuple(range(-5, 11))
+
+# Store keys of deviation charts start with this, then the rules id, the
+# count grid, and the pool depth.
+DEVIATIONS_PREFIX = "strategy/deviations:"
 
 
 @dataclass(frozen=True)
@@ -143,6 +148,7 @@ def generate_deviations(
     ``decks_remaining`` is passed through to ``composition_for_true_count``
     (default: the whole shoe, which makes TC 0 exactly basic strategy).
     """
+    rules = strategy_rules(rules)
     counts = tuple(sorted(set(true_counts) | {0}))
 
     def compute() -> DeviationChart:
@@ -214,7 +220,7 @@ def deviations_key(
     """Store key for a deviation chart."""
     grid = ",".join(str(tc) for tc in sorted(set(true_counts) | {0}))
     depth = "shoe" if decks_remaining is None else repr(float(decks_remaining))
-    return f"strategy/deviations:{rules.stable_id()}:{grid}:{depth}"
+    return f"{DEVIATIONS_PREFIX}{strategy_rules(rules).stable_id()}:{grid}:{depth}"
 
 
 def find_deviations(
