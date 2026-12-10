@@ -1,17 +1,15 @@
 # bjlab
 
-Open blackjack card-counting simulator. Derive optimal play from first
-principles, then simulate counting sessions to get the stats that matter:
+Blackjack card counting similar. Derive optimal play, then simulate counting to get
 EV/hr, variance, risk of ruin, N0, and optimal bet spreads.
 
-Commercial tools compute these numbers but are expensive and closed.
-bjlab's goals are the opposite:
+These tools exist, but are expensive and don't give a good sense of the underlying math.
+The goals of this project are as follows:
 
-- **Legible math**: exact probabilities and formulas are documented where
-  they are computed; reading the source doubles as reading the derivation.
-- **Every layer is independently usable**: price one hand, generate a
-  strategy chart, run a sim, or just plug your own numbers into the
-  bankroll formulas.
+- **Legible math**: exact probabilities are documented where
+  they are computed.
+- **Every layer is independently usable**: find optimal play for a single hand, generate a basic
+strategy chart, or run a full sim.
 - **Fetch-or-compute everywhere**: every artifact is a pure function of the
   rules and deck composition, so it is cached under a stable key and
   recomputed only when missing.
@@ -27,13 +25,13 @@ bjlab's goals are the opposite:
 
 ## The layer stack
 
-| Layer | Package | Question it answers |
+| Layer | Package | Purpose |
 |---|---|---|
 | core | `bjlab.core` | Shared vocabulary: `Rules`, `Rank`, `Hand`, `Composition`, counting, `DecisionContext` |
-| 1 | `bjlab.ev` | This hand vs. this upcard from this deck: what is the EV of each action, and which is optimal? |
-| 2 | `bjlab.strategy` | Across all hands under a ruleset: basic strategy chart; under count-shifted decks: deviations chart |
-| 3 | `bjlab.sim` | Playing those charts through shoes: how often does each true count occur, and what is the EV there? |
-| 4 | `bjlab.session` | Given a bet spread, speed, and bankroll: EV/hr, variance, risk of ruin, N0, optimal (Kelly) spreads |
+| 1 | `bjlab.ev` | EV of each action/optimal action for a given hand vs a given upcard, with a given deck composition |
+| 2 | `bjlab.strategy` | Given a ruleset, generate basic strategy chart and deviations chart |
+| 3 | `bjlab.sim` | Playing those charts through - calculate prevalence of each true count and EV there |
+| 4 | `bjlab.session` | Given a bet spread, speed, and bankroll, compute EV/hr, variance, risk of ruin, N0, optimal (Kelly) spreads |
 | - | `bjlab.store` | Fetch-or-compute cache keyed by `Rules.stable_id()` + inputs |
 
 ## Install
