@@ -1,6 +1,6 @@
 # bjlab
 
-Blackjack card counting similar. Derive optimal play, then simulate counting to get
+Blackjack card counting simulator. Derive optimal play, then simulate counting to get
 EV/hr, variance, risk of ruin, N0, and optimal bet spreads.
 
 These tools exist, but are expensive and don't give a good sense of the underlying math.
