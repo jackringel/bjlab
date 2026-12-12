@@ -6,22 +6,11 @@ EV/hr, variance, risk of ruin, N0, and optimal bet spreads.
 These tools exist, but are expensive and don't give a good sense of the underlying math.
 The goals of this project are as follows:
 
-- **Legible math**: exact probabilities are documented where
-  they are computed.
-- **Every layer is independently usable**: find optimal play for a single hand, generate a basic
+- Legible math - exact probabilities for hands computed and documented.
+- Each layer independently usable - calculate optimal play for a single hand, generate a basic
 strategy chart, or run a full sim.
-- **Fetch-or-compute everywhere**: every artifact is a pure function of the
-  rules and deck composition, so it is cached under a stable key and
-  recomputed only when missing.
-
-> **Status: all four layers working.** The exact EV engine prices any hand
-> against any upcard; basic strategy derived from it reproduces the
-> published 6-deck H17 chart cell for cell, and Hi-Lo deviations derived
-> from it land within one count of every Illustrious 18 index. The shoe
-> simulator plays those charts and reproduces the game's published house
-> edge; the session layer turns its per-count results into EV/hr, risk of
-> ruin, N0 and Kelly bet spreads. See [DESIGN.md](DESIGN.md) for the
-> architecture, the modelling decisions, and the roadmap.
+- Recompute only when missing - strategy and deviation outputs are functions of the
+  rules/deck composition, so past outputs are cached.
 
 ## The layer stack
 
@@ -147,6 +136,16 @@ pytest tests/test_hand.py::test_hard_and_soft_totals   # one test
 ```
 
 Basic strategy is validated against the published chart, deviations
+
+
+> **Status: all four layers working.** The exact EV engine prices any hand
+> against any upcard; basic strategy derived from it reproduces the
+> published 6-deck H17 chart, and Hi-Lo deviations derived
+> from it land within one count of every Illustrious 18 index. The shoe
+> simulator plays those charts and reproduces the game's published house
+> edge; the session layer turns its per-count results into EV/hr, risk of
+> ruin, N0 and Kelly bet spreads. See [DESIGN.md](DESIGN.md) for the
+> architecture, the modelling decisions, and the roadmap.
 against the Illustrious 18 and Fab 4, and the simulator against the
 game's published house edge.
 
