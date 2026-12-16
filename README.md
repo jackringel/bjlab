@@ -135,7 +135,8 @@ pytest --runslow                     # + whole-chart regeneration and the Illust
 pytest tests/test_hand.py::test_hard_and_soft_totals   # one test
 ```
 
-Basic strategy is validated against the published chart, deviations
+Basic strategy is validated against the published chart, deviations against the Illustrious 18 and Fab 4, and the simulator against the
+game's published house edge.
 
 
 > **Status: all four layers working.** The exact EV engine prices any hand
@@ -146,8 +147,7 @@ Basic strategy is validated against the published chart, deviations
 > edge; the session layer turns its per-count results into EV/hr, risk of
 > ruin, N0 and Kelly bet spreads. See [DESIGN.md](DESIGN.md) for the
 > architecture, the modelling decisions, and the roadmap.
-against the Illustrious 18 and Fab 4, and the simulator against the
-game's published house edge.
+
 
 ## License
 
