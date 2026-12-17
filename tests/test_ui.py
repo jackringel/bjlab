@@ -38,7 +38,7 @@ def labelled(elements, label):
 
 def test_every_tab_renders(app):
     assert not app.exception
-    assert app.title[0].value == "bjlab"
+    assert app.title[0].value == "Card Counting Calculator"
 
 
 def test_hand_ev_prices_the_default_hand(app):
@@ -79,3 +79,40 @@ def test_a_full_table(app):
     assert not app.exception
     assert labelled(app.slider, "Your seat").value == 5
     assert labelled(app.number_input, "Rounds per hour").value == 70
+
+
+# The website: the same page, started from web/cache/ and with nothing slow
+# in the background.
+
+WEBSITE = Path(__file__).resolve().parent.parent / "web" / "streamlit_app.py"
+
+
+@pytest.fixture
+def website(tmp_path, monkeypatch):
+    monkeypatch.setenv("BJLAB_CACHE_DIR", str(tmp_path))
+    return AppTest.from_file(str(WEBSITE), default_timeout=60).run()
+
+
+def test_the_website_starts_with_the_default_games_charts_and_sims(website):
+    # Nothing derived or run: all of it comes from web/cache/. This also
+    # catches those files going stale when a cache key changes.
+    assert not website.exception
+    assert any("bj-chart" in h.proto.body for h in website.get("html"))
+    assert any("Insurance: take it" in c.value for c in website.caption)
+    assert "Flat-bet EV per round" in [m.label for m in website.metric]
+
+
+def test_the_website_does_not_derive_deviations(website):
+    labelled(website.radio, "Dealer on soft 17").set_value("Stands (S17)").run()
+    assert not website.exception
+    assert "Derive deviations" not in [b.label for b in website.button]
+    assert any("on your own machine" in i.value for i in website.info)
+
+
+@pytest.mark.slow
+def test_the_website_derives_basic_strategy_in_a_child_process(website, tmp_path):
+    labelled(website.radio, "Dealer on soft 17").set_value("Stands (S17)").run()
+    labelled(website.button, "Derive basic strategy").click().run(timeout=300)
+    assert not website.exception
+    assert JsonStore(tmp_path).get(basic_strategy_key(Rules(dealer_hits_soft_17=False)))
+    assert any("Basic strategy: 6 decks, S17" in h.proto.body for h in website.get("html"))

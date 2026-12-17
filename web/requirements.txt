@@ -1,0 +1,7 @@
+# What the website (Streamlit Community Cloud) installs: bjlab's
+# dependencies from pyproject.toml, plus the UI's. bjlab itself runs from
+# the checkout (see streamlit_app.py).
+numpy>=2.0
+scipy>=1.14
+matplotlib>=3.9
+streamlit>=1.68

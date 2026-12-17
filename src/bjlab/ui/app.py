@@ -14,6 +14,15 @@ The UI computes nothing itself: every number comes from the same functions
 the CLI calls, and everything lands in the same cache (``~/.bjlab/cache``,
 or ``$BJLAB_CACHE_DIR``). Streamlit re-runs this script top to bottom on
 every click, so anything slow is fetched from that cache when it can be.
+
+Memory: Layer 1's memos hold ~150 MB per game after pricing one hand and
+~1 GB after a whole chart, too much for a small host to carry between
+clicks. So the page drops them after each hand, and derives charts in a
+child process (``bjlab strategy``, ``bjlab deviations``), which hands all
+of it back when it exits.
+
+The website (``web/streamlit_app.py``) runs this same page with
+``hosted=True``.
 """
 
 from __future__ import annotations
@@ -28,8 +37,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from bjlab.core import Composition, DecisionContext, Hand, Rank, Rules
-from bjlab.ev import action_evs
+from bjlab.core import Action, Composition, DecisionContext, Hand, Rank, Rules
+from bjlab.ev import action_evs, clear_caches
 from bjlab.session import (
     BetSpread,
     derive_session_stats,
@@ -45,7 +54,6 @@ from bjlab.strategy import (
     chart_html,
     describe_rules,
     deviations_key,
-    generate_basic_strategy,
     insurance_index,
     saved_charts,
 )
@@ -60,14 +68,18 @@ MIN_ROUNDS_SHOWN = 1_000
 SERIES_BLUE = "#2a78d6"
 
 
-def main() -> None:
-    st.set_page_config(page_title="bjlab", layout="wide", initial_sidebar_state="expanded")
-    store = JsonStore(os.environ.get("BJLAB_CACHE_DIR") or None)
+def main(store: JsonStore | None = None, *, hosted: bool = False) -> None:
+    """``hosted``: running as the public website, where nothing may run for
+    half an hour in the background."""
+    st.set_page_config(
+        page_title="Card Counting Calculator", layout="wide", initial_sidebar_state="expanded"
+    )
+    store = store or open_store()
 
     rules = game_sidebar()
     table = table_sidebar()
 
-    st.title("bjlab")
+    st.title("Card Counting Calculator")
     st.caption(describe_rules(rules) + f", {rules.penetration:.0%} penetration")
     hand_tab, strategy_tab, sim_tab, bankroll_tab, saved_tab = st.tabs(
         ["Hand EV", "Strategy", "Simulation", "Bankroll", "Saved charts"]
@@ -75,13 +87,19 @@ def main() -> None:
     with hand_tab:
         hand_ev_tab(rules)
     with strategy_tab:
-        strategy_tab_body(rules, store)
+        strategy_tab_body(rules, store, hosted)
     with sim_tab:
         sim = simulation_tab(rules, table, store)
     with bankroll_tab:
         bankroll_tab_body(sim, table)
     with saved_tab:
         saved_charts_tab(store)
+
+
+def open_store() -> JsonStore:
+    """The cache ``bjlab ui --cache-dir`` named (``$BJLAB_CACHE_DIR``), else
+    the default one."""
+    return JsonStore(os.environ.get("BJLAB_CACHE_DIR") or None)
 
 
 # --------------------------------------------------------------------------
@@ -115,7 +133,7 @@ def game_sidebar() -> Rules:
     payout = sb.radio("Blackjack pays", ["3:2", "6:5"], horizontal=True)
     peek = sb.checkbox(
         "Dealer peeks for blackjack", value=True,
-        help="Off = European no-hole-card: a dealer blackjack takes doubles and splits too.",
+        help="Off: European no-hole card, dealer blackjack takes doubles/splits too",
     )
     insurance = sb.checkbox("Insurance offered", value=True)
 
@@ -154,7 +172,7 @@ def table_sidebar() -> dict:
     rounds_per_hour = sb.number_input(
         "Rounds per hour", min_value=10, max_value=400,
         value=round(typical_rounds_per_hour(players)), step=5,
-        help="Default: a rule of thumb, 420 / (players + 1).",
+        help="Default: 420 / (players + 1).",
     )
     return {"players": players, "seat": seat, "rounds_per_hour": float(rounds_per_hour)}
 
@@ -164,10 +182,9 @@ def table_sidebar() -> dict:
 # --------------------------------------------------------------------------
 
 def hand_ev_tab(rules: Rules) -> None:
-    st.subheader("Price one hand")
+    st.subheader("Find hand EV")
     st.caption(
-        "Exact EV of every legal action, per initial bet, from a fresh shoe "
-        "minus the cards shown."
+        "EV of every legal action per initial bet."
         + (" Conditional on the dealer not having blackjack." if rules.peek else "")
     )
     left, right, _ = st.columns([2, 1, 3])
@@ -179,12 +196,11 @@ def hand_ev_tab(rules: Rules) -> None:
         if hand.n_cards < 2:
             raise ValueError("a hand needs at least two cards")
         upcard = Rank.from_str(upcard_text)
-        evs = action_evs(_decision(hand, upcard, rules))
+        ranked = _ranked_evs(hand, upcard, rules)
     except ValueError as error:
         st.warning(str(error))
         return
 
-    ranked = sorted(evs.as_dict().items(), key=lambda item: item[1], reverse=True)
     best, best_ev = ranked[0]
     st.markdown(f"**Best play: {best.value.lower()}** ({best_ev:+.4f} per initial bet)")
     st.dataframe(
@@ -199,6 +215,15 @@ def hand_ev_tab(rules: Rules) -> None:
     )
 
 
+@st.cache_data(max_entries=1_000, show_spinner=False)
+def _ranked_evs(hand: Hand, upcard: Rank, rules: Rules) -> list[tuple[Action, float]]:
+    """Every legal action's EV, best first. Kept by Streamlit across reruns,
+    so Layer 1's memos can go."""
+    evs = action_evs(_decision(hand, upcard, rules))
+    clear_caches()
+    return sorted(evs.as_dict().items(), key=lambda item: item[1], reverse=True)
+
+
 def _decision(hand: Hand, upcard: Rank, rules: Rules) -> DecisionContext:
     """The decision ``hand`` faces against ``upcard`` off a fresh shoe."""
     composition = Composition.from_decks(rules.n_decks)
@@ -211,7 +236,7 @@ def _decision(hand: Hand, upcard: Rank, rules: Rules) -> DecisionContext:
 # Layer 2: charts
 # --------------------------------------------------------------------------
 
-def strategy_tab_body(rules: Rules, store: JsonStore) -> None:
+def strategy_tab_body(rules: Rules, store: JsonStore, hosted: bool) -> None:
     chart = _cached_basic_strategy(rules, store)
     deviations = _cached_deviations(rules, store)
 
@@ -220,16 +245,19 @@ def strategy_tab_body(rules: Rules, store: JsonStore) -> None:
                 "about a minute; it is saved for next time.")
         if st.button("Derive basic strategy", type="primary"):
             with st.spinner("Pricing every cell of the chart..."):
-                generate_basic_strategy(rules, store)
+                _derive_basic_strategy(rules, store)
             st.rerun()
     else:
         st.html(chart_html(chart, deviations))
 
     st.subheader("Deviations")
     if deviations is not None:
-        st.caption(f"Insurance: take it at TC >= {insurance_index(rules):+.2f}. "
-                   "Index = the exact true count where the play changes.")
+        st.caption(f"Insurance: take it at TC >= {insurance_index(rules):+.2f}.")
         st.dataframe(_deviation_rows(deviations), hide_index=True, width="content")
+    elif hosted:
+        st.info("No deviation chart for this game here: deriving one takes 30-45 "
+                "minutes, so this site only has the default game's. To get one for "
+                "this game, run `bjlab deviations` on your own machine.")
     else:
         deviations_job(rules, store)
 
@@ -261,18 +289,32 @@ def deviations_job(rules: Rules, store: JsonStore) -> None:
 
 
 def _start_deviation_job(rules: Rules, store: JsonStore) -> dict:
+    log_path = store.root / "jobs" / f"deviations-{rules.stable_id()}.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            _cli_command("deviations", rules, store), stdout=log, stderr=subprocess.STDOUT
+        )
+    return {"process": process, "log": str(log_path)}
+
+
+def _derive_basic_strategy(rules: Rules, store: JsonStore) -> StrategyChart:
+    """Derives and saves the chart with ``bjlab strategy`` in a child
+    process, and waits for it."""
+    done = subprocess.run(_cli_command("strategy", rules, store), capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError(f"bjlab strategy failed:\n{done.stderr[-2000:]}")
+    return _cached_basic_strategy(rules, store)
+
+
+def _cli_command(command: str, rules: Rules, store: JsonStore) -> list[str]:
+    """``bjlab <command>`` for this game and cache, to run as a child
+    process. The rules go to a file under the cache's ``jobs/``."""
     jobs_dir = store.root / "jobs"
     jobs_dir.mkdir(exist_ok=True)
     rules_path = jobs_dir / f"rules-{rules.stable_id()}.json"
     rules_path.write_text(json.dumps(rules.to_dict()), encoding="utf-8")
-    log_path = jobs_dir / f"deviations-{rules.stable_id()}.log"
-    with log_path.open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(
-            [sys.executable, "-m", "bjlab.cli", "deviations",
-             "--rules", str(rules_path), "--cache-dir", str(store.root)],
-            stdout=log, stderr=subprocess.STDOUT,
-        )
-    return {"process": process, "log": str(log_path)}
+    return [sys.executable, "-m", "bjlab.cli", command,
+            "--rules", str(rules_path), "--cache-dir", str(store.root)]
 
 
 def _cached_basic_strategy(rules: Rules, store: JsonStore) -> StrategyChart | None:
@@ -326,7 +368,7 @@ def simulation_tab(rules: Rules, table: dict, store: JsonStore) -> SimResult | N
         # button whose label changed with the round count would lose its click.
         run = st.button("Run", type="primary")
         st.caption("About 10 s per million rounds per player at the table; "
-                   "10M rounds or more for per-count numbers you can bet on.")
+                   "10M rounds or more for reliable per-count numbers.")
     n_rounds = _ROUND_CHOICES[rounds_label]
 
     config = SimConfig(
@@ -337,7 +379,7 @@ def simulation_tab(rules: Rules, table: dict, store: JsonStore) -> SimResult | N
     if run:
         if chart is None:
             with st.spinner("Deriving basic strategy first (about a minute)..."):
-                chart = generate_basic_strategy(rules, store)
+                chart = _derive_basic_strategy(rules, store)
         with st.spinner(f"Dealing {n_rounds:,} rounds..."):
             simulate(config, chart, played, store)
 
@@ -358,7 +400,7 @@ def simulation_tab(rules: Rules, table: dict, store: JsonStore) -> SimResult | N
 def show_sim(sim: SimResult) -> None:
     shown = [b for b in sim.buckets if b.n_rounds >= MIN_ROUNDS_SHOWN]
     st.metric("Flat-bet EV per round", f"{sim.ev_per_round:+.4%}",
-              help="Betting one unit every round, all counts together: the game's base edge.")
+              help="Betting one unit every round. The game's base edge.")
     frame = pd.DataFrame({
         "True count": [b.true_count for b in shown],
         "Share of rounds": [b.frequency for b in shown],
@@ -375,7 +417,7 @@ def show_sim(sim: SimResult) -> None:
         st.markdown("**How often each true count comes up**")
         st.altair_chart(_frequency_chart(frame), width="stretch")
     with right:
-        st.markdown("**EV per round at each true count** (bars: one standard error)")
+        st.markdown("**EV per round at each true count**")
         st.altair_chart(_ev_chart(frame), width="stretch")
 
     st.dataframe(
@@ -393,7 +435,7 @@ def show_sim(sim: SimResult) -> None:
     hidden = len(sim.buckets) - len(shown)
     if hidden:
         st.caption(f"{hidden} rarer counts (under {MIN_ROUNDS_SHOWN:,} rounds each) "
-                   "are not shown; the Bankroll tab still uses them.")
+                   "not shown, still used in Bankroll tab")
 
 
 def _frequency_chart(frame: pd.DataFrame) -> alt.Chart:
@@ -466,10 +508,10 @@ def bankroll_tab_body(sim: SimResult | None, table: dict) -> None:
                    help=f"At {stats.rounds_per_hour:.0f} rounds an hour (sidebar).")
     cols[1].metric("SD per hour", f"{stats.std_per_hour:,.2f}")
     cols[2].metric("Risk of ruin", f"{stats.risk_of_ruin:.2%}",
-                   help="Chance of ever losing the whole bankroll at this spread, never resizing.")
+                   help="Chance of losing the whole bankroll at this spread without resizing.")
     cols[3].metric(
         "N0", "--" if stats.n0_rounds == float("inf") else f"{stats.n0_hours:,.0f} h",
-        help="Hours until expected win equals one standard deviation: how long the long run is.",
+        help="Hours until expected win equals one standard deviation.",
     )
     cols = st.columns(4)
     cols[0].metric("Edge", f"{stats.advantage:+.2%}", help="EV as a share of the average bet.")
@@ -478,7 +520,7 @@ def bankroll_tab_body(sim: SimResult | None, table: dict) -> None:
     cols[3].metric("SD per round", f"{stats.std_per_round:,.2f}")
 
     if mode.startswith("Kelly"):
-        st.markdown("**The Kelly spread**")
+        st.markdown("**Kelly spread**")
         st.dataframe(
             [{"True count": _spread_label(spread, tc), "Bet": bet}
              for tc, bet in sorted(spread.bets.items())],
@@ -504,9 +546,8 @@ def _kelly_spread(sim: SimResult, bankroll: float) -> BetSpread:
 
 
 def _own_spread() -> BetSpread:
-    st.caption("One row per true count; each bet holds until the next row. The "
-               "first row also covers every count below it, the last every count "
-               "above. A bet of 0 sits the round out.")
+    st.caption("One row per true count, first/last rows also cover all lower/higher "
+               "counts, a bet of 0 sits the round out.")
     edited = st.data_editor(
         _DEFAULT_SPREAD, num_rows="dynamic", hide_index=True, width="content",
         column_config={

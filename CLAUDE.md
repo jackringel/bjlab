@@ -26,6 +26,7 @@ bjlab charts                      # list saved charts; `bjlab charts 1 --html c.
 bjlab sim --rounds 1000000 --json sim.json             # Layer 3, ~10 s per 1M rounds per seat
 bjlab session --sim sim.json --bankroll 10000 --kelly  # Layer 4
 bjlab ui                          # Streamlit UI in the browser
+python web/refresh_cache.py       # rebuild the website's starting cache (web/cache/)
 ```
 
 `python -m bjlab ...` is the same as `bjlab ...`.
@@ -61,6 +62,12 @@ the engine's job).
 - `src/bjlab/ui/app.py` — Streamlit UI; a front end like the CLI (calls
   every layer, computes nothing itself). Streamlit is the optional `ui`
   extra.
+- `web/` — the website: `streamlit_app.py` runs the UI on Streamlit
+  Community Cloud (bjlab from `src/`, not installed), `requirements.txt`
+  is what the host installs, `cache/` is what the site starts with.
+  Refresh `web/cache/` (`python web/refresh_cache.py`) after changing the
+  EV math, the sim, or `Rules`; a UI test fails when those files go
+  stale.
 
 **Everything is implemented and tested**: `core` (incl. `Shoe`), `store`,
 Layer 1 (`dealer_distribution`, `action_evs`, `insurance_ev`), Layer 2

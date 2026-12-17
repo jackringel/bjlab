@@ -130,7 +130,11 @@ A sim at a different penetration reuses the chart instead of re-deriving it
 by ruleset (`Store.keys(prefix)` finds them; `JsonStore` reads each file's
 key, since filenames are hashes). `render.py` prints a chart as text;
 `html.py` draws it as a colour-coded table with each cell's EVs, and any
-index plays, on hover. Its five play colours were checked all-pairs with
+index plays, on hover. Both print the rows the way published charts do
+(`render.display_rows`): highest total first, soft totals and pairs by
+their cards (`A,7`, `T,T`), and without hard 21, soft 21 and soft 12
+(nothing to decide, or A,A, which is among the pairs). The chart itself
+still holds every row. Its five play colours were checked all-pairs with
 the data-viz palette validator; no five hues pass against a dark
 background, so the chart always sits on its own light card, and every
 cell carries its code so colour is never the only signal.
@@ -225,9 +229,9 @@ n_rounds/seed/chart ids for Layer 3). Stores move JSON payloads only; each
 layer owns its object↔dict serialization. `JsonStore` hashes keys into
 filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
 
-### Front ends: CLI and UI
+### Front ends: CLI, UI and website
 
-Neither computes anything; both call the layers and share one cache.
+None computes anything; all call the layers and share one cache.
 
 - `cli.py` — one subcommand per layer (`ev`, `strategy`, `deviations`,
   `charts`, `sim`, `session`), plus `ui`. `python -m bjlab` is the same.
@@ -238,7 +242,19 @@ Neither computes anything; both call the layers and share one cache.
   charts (30+ min) are derived by a background `bjlab deviations` process
   that survives page reloads. `bjlab ui` runs Streamlit headless (its first
   run otherwise stops to ask for an email address) and opens the browser
-  itself once the server answers.
+  itself once the server answers. Layer 1's memos are ~150 MB per game
+  after one hand and ~1 GB after a whole chart, so the page drops them
+  after pricing a hand (Streamlit's own cache keeps the answer) and
+  derives basic strategy in a child `bjlab strategy` process too, which
+  hands the memory back when it exits.
+- `web/streamlit_app.py` — the website: the same page on Streamlit
+  Community Cloud, with `hosted=True`. Community Cloud installs
+  `web/requirements.txt` and runs this file from the repo root; bjlab is
+  not installed there, so the file puts `src/` on the path (and on
+  `PYTHONPATH`, for the child processes). The site's cache is empty after
+  every reboot, so it starts from `web/cache/`: the default game's charts
+  and heads-up sims, rebuilt by `web/refresh_cache.py`. Hosted, the page
+  offers no deviation derivation (30–45 minutes on a shared machine).
 
 ## Conventions (important! breaking these breaks the stack)
 
@@ -370,6 +386,14 @@ Neither computes anything; both call the layers and share one cache.
   stays light. The simulation inputs are plain widgets, not a form:
   choosing settings shows any saved result at once, and Run computes only
   what is missing.
+- **2026-12-17** Charts print the way published ones do: high totals
+  first, soft hands and pairs by their cards, no hard/soft 21 or soft 12
+  rows. Text and HTML both, so the terminal and the page match.
+- **2026-12-17** The website is the UI on Streamlit Community Cloud (free,
+  deploys from GitHub). It ships the default game's charts and sims in
+  `web/cache/` and cannot derive deviations; everything else works as
+  locally. The page keeps its memory small (see Front ends): the free
+  tier promises as little as ~690 MB.
 
 ## Roadmap
 
@@ -392,3 +416,4 @@ Neither computes anything; both call the layers and share one cache.
 - [x] CLI: `bjlab sim`, `bjlab session`.
 - [x] Saved-chart browser (`bjlab charts`, HTML charts) and the browser UI
       (`bjlab ui`).
+- [x] Website (`web/`, Streamlit Community Cloud).
