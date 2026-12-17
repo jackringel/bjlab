@@ -28,6 +28,7 @@ from bjlab.strategy import (
     DeviationChart,
     StrategyChart,
     basic_strategy_key,
+    chart_rows,
     deviations_key,
     generate_basic_strategy,
     price_cell,
@@ -36,7 +37,7 @@ from bjlab.strategy import (
     saved_basic_strategies,
     saved_deviation_charts,
 )
-from bjlab.strategy.render import cell_code
+from bjlab.strategy.render import cell_code, display_rows, row_label
 
 GOLDEN = Path(__file__).parent / "data" / "basic_6d_h17_das_ls.json"
 
@@ -288,12 +289,26 @@ def test_cell_codes(evs, code):
     assert cell_code(evs) == code
 
 
+def test_row_labels():
+    assert row_label("hard", 16) == "Hard 16"
+    assert row_label("soft", 18) == "A,7"
+    assert row_label("pair", 1) == "A,A" and row_label("pair", 10) == "T,T"
+
+
+def test_display_rows_drop_the_rows_with_nothing_to_decide():
+    rows = display_rows()
+    assert rows[0] == ("hard", 20) and ("hard", 21) not in rows
+    assert ("soft", 21) not in rows and ("soft", 12) not in rows  # A,A is a pair
+    assert rows[-10:] == [("pair", 1)] + [("pair", v) for v in range(10, 1, -1)]
+    assert set(rows) < set(chart_rows())
+
+
 def test_rendered_chart_reads_like_the_published_one(golden):
     text = render_chart(golden)
     assert "6 decks, H17, DAS, late surrender, 3:2" in text
     rows = {line[:9].strip(): line[9:].split() for line in text.splitlines()}
-    assert rows["hard 16"] == "S S S S S H H Rh Rh Rh".split()
-    assert rows["soft 18"] == "Ds Ds Ds Ds Ds S S H H H".split()
+    assert rows["Hard 16"] == "S S S S S H H Rh Rh Rh".split()
+    assert rows["A,7"] == "Ds Ds Ds Ds Ds S S H H H".split()
     assert rows["8,8"] == "P P P P P P P P P Rp".split()
 
 

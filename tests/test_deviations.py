@@ -93,7 +93,7 @@ def test_chart_lookup_and_round_trip():
     assert chart.action_at(KEY, 0.0) is None
     assert chart.action_at(("hard", 15, Rank.TEN), 9.0) is None
     assert DeviationChart.from_dict(chart.to_dict()) == chart
-    assert "hard 16 v T" in render_deviations(chart)
+    assert "Hard 16 v T" in render_deviations(chart)
 
 
 # --------------------------------------------------------------------------

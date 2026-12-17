@@ -23,7 +23,7 @@ from html import escape
 
 from ..core import Action
 from ..ev import ActionEVs
-from .basic import ChartKey, StrategyChart, chart_rows
+from .basic import ChartKey, StrategyChart
 from .deviations import Deviation, DeviationChart
 from .render import (
     ACTION_LETTERS,
@@ -31,6 +31,7 @@ from .render import (
     UPCARD_ORDER,
     cell_code,
     describe_rules,
+    display_rows,
     row_label,
 )
 
@@ -87,7 +88,7 @@ def chart_html(chart: StrategyChart, deviations: DeviationChart | None = None) -
     header = "".join(f"<th>{label}</th>" for label in UPCARD_LABELS)
     rows = []
     previous_kind = None
-    for kind, total in chart_rows():
+    for kind, total in display_rows():
         if kind != previous_kind:
             rows.append(
                 f'<tr><th class="bj-group" colspan="{len(UPCARD_LABELS) + 1}">'
@@ -114,7 +115,7 @@ def chart_html(chart: StrategyChart, deviations: DeviationChart | None = None) -
     )
     return (
         f"{_STYLE}<div class=\"bj-chart\">"
-        f"<h3>Basic strategy &mdash; {escape(describe_rules(chart.rules))}</h3>"
+        f"<h3>Basic strategy: {escape(describe_rules(chart.rules))}</h3>"
         f'<p class="bj-sub">{subtitle}</p>'
         f'<div class="bj-legend">{legend}</div>'
         f"<table>{''.join(rows)}</table></div>"

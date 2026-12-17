@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from ..core import Action, Rank, Rules
 from ..ev import ActionEVs
-from .basic import StrategyChart, chart_rows
+from .basic import HARD_TOTALS, SOFT_TOTALS, Kind, StrategyChart
 from .deviations import DeviationChart
 
 ACTION_LETTERS = {
@@ -45,15 +45,15 @@ def cell_code(evs: ActionEVs) -> str:
 
 
 def render_chart(chart: StrategyChart) -> str:
-    """The whole chart as fixed-width text, rows in the usual order, upcards
-    2 through A left to right."""
+    """The whole chart as fixed-width text, rows as ``display_rows`` orders
+    them, upcards 2 through A left to right."""
     lines = [
         f"Basic strategy -- {describe_rules(chart.rules)}",
         "",
         "         " + "".join(f"{label:>4}" for label in UPCARD_LABELS),
     ]
     previous_kind = None
-    for kind, total in chart_rows():
+    for kind, total in display_rows():
         if kind != previous_kind:
             lines.append("")
             previous_kind = kind
@@ -112,11 +112,28 @@ def describe_rules(rules: Rules) -> str:
     return ", ".join(parts)
 
 
+def display_rows() -> list[tuple[Kind, int]]:
+    """The rows a printed chart shows, top to bottom: each group from the
+    highest total down, aces first among the pairs. Hard and soft 21 are
+    left out (nothing to decide), and so is soft 12, which is A,A and
+    already among the pairs."""
+    hard = [("hard", total) for total in reversed(HARD_TOTALS) if total != 21]
+    soft = [("soft", total) for total in reversed(SOFT_TOTALS) if total not in (12, 21)]
+    pairs = [("pair", 1)] + [("pair", value) for value in range(10, 1, -1)]
+    return hard + soft + pairs
+
+
 def row_label(kind: str, total: int) -> str:
+    """'Hard 16'; soft totals and pairs as their cards: 'A,7', 'T,T'."""
     if kind == "pair":
-        card = "A" if total == 1 else ("T" if total == 10 else str(total))
-        return f"{card},{card}"
-    return f"{kind} {total}"
+        return f"{_card(total)},{_card(total)}"
+    if kind == "soft":
+        return f"A,{_card(total - 11)}"
+    return f"Hard {total}"
+
+
+def _card(value: int) -> str:
+    return "A" if value == 1 else ("T" if value == 10 else str(value))
 
 
 _LEGEND = (

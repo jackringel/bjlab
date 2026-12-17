@@ -72,7 +72,7 @@ def test_deviations_serves_a_cached_chart(tmp_path, capsys):
     assert main(["deviations", "--cache-dir", str(tmp_path)]) == 0
     captured = capsys.readouterr()
     assert "Deriving" not in captured.err
-    assert "hard 16 v T" in captured.out and "STAND" in captured.out and "+0.2" in captured.out
+    assert "Hard 16 v T" in captured.out and "STAND" in captured.out and "+0.2" in captured.out
 
 
 @pytest.mark.parametrize("counts", ["1:5", "-5:-1", "nonsense"])
@@ -90,7 +90,7 @@ def test_strategy_serves_a_cached_chart(tmp_path, capsys):
     assert main(["strategy", "--cache-dir", str(tmp_path), "--json", str(out_json)]) == 0
     captured = capsys.readouterr()
     assert "Deriving" not in captured.err  # served from the cache
-    assert "hard 16" in captured.out and "Rh" in captured.out
+    assert "Hard 16" in captured.out and "Rh" in captured.out
     assert json.loads(out_json.read_text(encoding="utf-8"))["table"] == golden["table"]
 
 
@@ -159,7 +159,7 @@ def test_charts_lists_prints_and_exports(tmp_path, capsys):
 
     page = tmp_path / "chart.html"
     assert main(["charts", "1", "--cache-dir", str(tmp_path), "--html", str(page)]) == 0
-    assert "hard 16" in capsys.readouterr().out
+    assert "Hard 16" in capsys.readouterr().out
     assert "<!doctype html>" in page.read_text(encoding="utf-8")
 
 
