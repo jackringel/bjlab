@@ -132,8 +132,9 @@ key, since filenames are hashes). `render.py` prints a chart as text;
 `html.py` draws it as a colour-coded table with each cell's EVs, and any
 index plays, on hover. Both print the rows the way published charts do
 (`render.display_rows`): highest total first, soft totals and pairs by
-their cards (`A,7`, `T,T`), and without hard 21, soft 21 and soft 12
-(nothing to decide, or A,A, which is among the pairs). The chart itself
+their cards (`A,7`, `T,T`), and without hard and soft 21 (nothing to
+decide). Soft 12 reads `A,A`, like the pair below it: it is the row for
+an A,A that cannot be split. The chart itself
 still holds every row. Its five play colours were checked all-pairs with
 the data-viz palette validator; no five hues pass against a dark
 background, so the chart always sits on its own light card, and every
@@ -387,8 +388,10 @@ None computes anything; all call the layers and share one cache.
   choosing settings shows any saved result at once, and Run computes only
   what is missing.
 - **2026-12-17** Charts print the way published ones do: high totals
-  first, soft hands and pairs by their cards, no hard/soft 21 or soft 12
-  rows. Text and HTML both, so the terminal and the page match.
+  first, soft hands and pairs by their cards, no hard/soft 21 rows. Text
+  and HTML both, so the terminal and the page match. Soft 12 stays (as a
+  second A,A row): published charts drop it, but P has no fallback code,
+  so it is where an A,A that cannot be split is read.
 - **2026-12-17** The website is the UI on Streamlit Community Cloud (free,
   deploys from GitHub). It ships the default game's charts and sims in
   `web/cache/` and cannot derive deviations; everything else works as

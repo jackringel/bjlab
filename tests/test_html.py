@@ -31,7 +31,7 @@ def test_rows_run_from_high_to_low():
     labels = re.findall(r'<th class="bj-row">([^<]*)</th>', chart_html(CHART))
     assert labels[0] == "Hard 20" and "Hard 21" not in labels
     assert labels.index("A,9") < labels.index("A,2")
-    assert labels[labels.index("A,A"):][:3] == ["A,A", "T,T", "9,9"]
+    assert labels[-11:-7] == ["A,A", "A,A", "T,T", "9,9"]  # soft 12, then the pairs
 
 
 def test_cells_are_coloured_by_play():

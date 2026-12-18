@@ -298,7 +298,8 @@ def test_row_labels():
 def test_display_rows_drop_the_rows_with_nothing_to_decide():
     rows = display_rows()
     assert rows[0] == ("hard", 20) and ("hard", 21) not in rows
-    assert ("soft", 21) not in rows and ("soft", 12) not in rows  # A,A is a pair
+    assert ("soft", 21) not in rows
+    assert rows[-11] == ("soft", 12)  # an A,A that cannot be split
     assert rows[-10:] == [("pair", 1)] + [("pair", v) for v in range(10, 1, -1)]
     assert set(rows) < set(chart_rows())
 

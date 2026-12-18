@@ -115,10 +115,10 @@ def describe_rules(rules: Rules) -> str:
 def display_rows() -> list[tuple[Kind, int]]:
     """The rows a printed chart shows, top to bottom: each group from the
     highest total down, aces first among the pairs. Hard and soft 21 are
-    left out (nothing to decide), and so is soft 12, which is A,A and
-    already among the pairs."""
+    left out (nothing to decide). Soft 12 stays, labelled A,A like the
+    pair: it is the row for an A,A that cannot be split."""
     hard = [("hard", total) for total in reversed(HARD_TOTALS) if total != 21]
-    soft = [("soft", total) for total in reversed(SOFT_TOTALS) if total not in (12, 21)]
+    soft = [("soft", total) for total in reversed(SOFT_TOTALS) if total != 21]
     pairs = [("pair", 1)] + [("pair", value) for value in range(10, 1, -1)]
     return hard + soft + pairs
 
