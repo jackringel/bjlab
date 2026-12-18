@@ -1,5 +1,9 @@
 # bjlab
 
+**New:** try it in browser at
+[card-counting-calculator.streamlit.app](https://card-counting-calculator.streamlit.app),
+no install needed.
+
 Blackjack card counting simulator. Derive optimal play, then simulate counting to get
 EV/hr, variance, risk of ruin, N0, and optimal bet spreads.
 
@@ -123,9 +127,9 @@ bjlab ui
 ```
 
 Opens a page with the game rules and table (players, seat, speed) in the
-sidebar and one tab per layer: price a hand, see the strategy chart
+sidebar and one tab per layer: find a hand's EV, see the strategy chart
 (hover a cell for its EVs), run a simulation, turn it into EV/hr and risk
-of ruin for your own spread or a Kelly one, and browse saved charts.
+of ruin for your own spread or a Kelly one, and browse saved charts. The same page runs online at the link above.
 
 ## Testing
 
