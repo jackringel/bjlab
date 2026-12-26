@@ -4,6 +4,7 @@
     bjlab strategy    basic-strategy chart for a ruleset  (Layer 2)
     bjlab deviations  deviation chart for a ruleset       (Layer 2)
     bjlab charts      browse every chart saved so far     (Layer 2)
+    bjlab rank        starting hands ranked by EV         (Layer 2)
     bjlab sim         Monte Carlo shoe simulation         (Layer 3)
     bjlab session     bankroll math from sim output       (Layer 4)
     bjlab ui          all of the above in the browser     (needs the ui extra)
@@ -60,6 +61,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--cache-dir", metavar="DIR",
         help="where computed artifacts are kept (default: ~/.bjlab/cache)",
     )
+
+    rk = sub.add_parser(
+        "rank", help="starting hands ranked by EV, read off the basic-strategy chart (Layer 2)"
+    )
+    _add_rules_arguments(rk)
+    rk.add_argument("--by-upcard", action="store_true",
+                    help="rank each hand against each upcard instead, with the chart's play")
+    rk.add_argument("--json", metavar="PATH", help="also write both rankings as JSON")
+    _add_cache_arguments(rk)
 
     sm = sub.add_parser("sim", help="run the Monte Carlo shoe sim (Layer 3)")
     _add_sim_arguments(sm)
@@ -146,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             "strategy": _run_strategy,
             "deviations": _run_deviations,
             "charts": _run_charts,
+            "rank": _run_rank,
             "sim": _run_sim,
             "session": _run_session,
             "ui": _run_ui,
@@ -201,25 +212,15 @@ def _describe_hand(hand: Hand) -> str:
 # --------------------------------------------------------------------------
 
 def _run_strategy(args: argparse.Namespace) -> int:
-    from .strategy import (
-        basic_strategy_key,
-        describe_rules,
-        generate_basic_strategy,
-        render_chart,
-    )
+    import textwrap
 
-    rules = _load_rules(args)
-    store = _open_store(args)
-    if store.get(basic_strategy_key(rules)) is None:
-        print(
-            f"Deriving basic strategy for {describe_rules(rules)} "
-            "(about a minute; cached afterwards)...",
-            file=sys.stderr,
-            flush=True,
-        )
-    chart = generate_basic_strategy(rules, store)
+    from .strategy import describe_ev_per_round, rank_hands, render_chart
+
+    chart = _basic_strategy(_load_rules(args), _open_store(args))
 
     print(render_chart(chart))
+    print()
+    print(textwrap.fill(describe_ev_per_round(rank_hands(chart).ev_per_round), width=78))
     if args.json:
         Path(args.json).write_text(
             json.dumps(chart.to_dict(), indent=1, sort_keys=True), encoding="utf-8"
@@ -260,6 +261,21 @@ def _run_deviations(args: argparse.Namespace) -> int:
             json.dumps(chart.to_dict(), indent=1, sort_keys=True), encoding="utf-8"
         )
     return 0
+
+
+def _basic_strategy(rules: Rules, store):
+    """Fetch the basic-strategy chart, saying so first if it has to be
+    derived."""
+    from .strategy import basic_strategy_key, describe_rules, generate_basic_strategy
+
+    if store.get(basic_strategy_key(rules)) is None:
+        print(
+            f"Deriving basic strategy for {describe_rules(rules)} "
+            "(about a minute; cached afterwards)...",
+            file=sys.stderr,
+            flush=True,
+        )
+    return generate_basic_strategy(rules, store)
 
 
 def _deviation_chart(rules: Rules, store, counts=None):
@@ -330,6 +346,21 @@ def _run_charts(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------
+# bjlab rank
+# --------------------------------------------------------------------------
+
+def _run_rank(args: argparse.Namespace) -> int:
+    from .strategy import rank_hands, render_ranking
+
+    ranking = rank_hands(_basic_strategy(_load_rules(args), _open_store(args)))
+
+    print(render_ranking(ranking, by_upcard=args.by_upcard))
+    if args.json:
+        Path(args.json).write_text(json.dumps(ranking.to_dict(), indent=1), encoding="utf-8")
+    return 0
+
+
+# --------------------------------------------------------------------------
 # bjlab sim
 # --------------------------------------------------------------------------
 
@@ -369,14 +400,10 @@ def _simulate(args: argparse.Namespace):
     """Fetch or run the sim the arguments describe, deriving (or fetching)
     the charts it plays first."""
     from .sim import SimConfig, simulate
-    from .strategy import basic_strategy_key, describe_rules, generate_basic_strategy
 
     rules = _load_rules(args)
     store = _open_store(args)
-    if store.get(basic_strategy_key(rules)) is None:
-        print(f"Deriving basic strategy for {describe_rules(rules)} (about a minute)...",
-              file=sys.stderr, flush=True)
-    chart = generate_basic_strategy(rules, store)
+    chart = _basic_strategy(rules, store)
     deviations = None
     if args.deviations:
         print("Fetching the deviation chart (30+ min if not cached)...",

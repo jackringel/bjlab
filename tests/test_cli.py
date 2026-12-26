@@ -91,12 +91,33 @@ def test_strategy_serves_a_cached_chart(tmp_path, capsys):
     captured = capsys.readouterr()
     assert "Deriving" not in captured.err  # served from the cache
     assert "Hard 16" in captured.out and "Rh" in captured.out
+    assert "EV -0.526% per round" in captured.out
     assert json.loads(out_json.read_text(encoding="utf-8"))["table"] == golden["table"]
 
 
 def _seed_basic_strategy(cache_dir):
     golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
     JsonStore(cache_dir).put(basic_strategy_key(Rules()), golden)
+
+
+def test_rank_ranks_the_cached_charts_hands(tmp_path, capsys):
+    _seed_basic_strategy(tmp_path)
+    out_json = tmp_path / "rank.json"
+    assert main(["rank", "--cache-dir", str(tmp_path), "--json", str(out_json)]) == 0
+    captured = capsys.readouterr()
+    assert "Deriving" not in captured.err
+    lines = captured.out.splitlines()
+    assert lines[3].split()[:2] == ["1", "T,T"] and "Hard 16" in lines[35]
+    saved = json.loads(out_json.read_text(encoding="utf-8"))
+    assert len(saved["rows"]) == 33 and len(saved["cells"]) == 330
+
+
+def test_rank_by_upcard(tmp_path, capsys):
+    _seed_basic_strategy(tmp_path)
+    assert main(["rank", "--by-upcard", "--cache-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert any(line.split()[:5] == ["330", "8,8", "A", "surrender", "-0.5000"]
+               for line in out.splitlines())
 
 
 def test_sim_runs_and_saves_results(tmp_path, capsys):

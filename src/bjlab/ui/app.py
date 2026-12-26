@@ -5,7 +5,8 @@ holds the game (``Rules``) and the table (players, seat, speed); each tab
 is one layer of the stack:
 
     Hand EV        Layer 1   price one hand
-    Strategy       Layer 2   basic strategy and deviations for the game
+    Strategy       Layer 2   basic strategy and deviations for the game,
+                             and the starting hands ranked by EV
     Simulation     Layer 3   play shoes: frequency and EV by true count
     Bankroll       Layer 4   your spread, or a Kelly spread -> EV/hr, risk, N0
     Saved charts   every chart generated so far
@@ -49,16 +50,19 @@ from bjlab.sim import SimConfig, SimResult, sim_key, simulate
 from bjlab.store import JsonStore
 from bjlab.strategy import (
     DeviationChart,
+    HandRanking,
     StrategyChart,
     basic_strategy_key,
     chart_html,
+    describe_ev_per_round,
     describe_rules,
     deviations_key,
     insurance_index,
+    rank_hands,
     saved_charts,
 )
 from bjlab.strategy.deviations import DEFAULT_TRUE_COUNTS
-from bjlab.strategy.render import UPCARD_LABELS, UPCARD_ORDER, row_label
+from bjlab.strategy.render import UPCARD_LABELS, row_label, upcard_label
 
 # Counts seen fewer times than this are noise in a table or chart (as in
 # `bjlab sim`); Layer 4 still uses them.
@@ -249,6 +253,10 @@ def strategy_tab_body(rules: Rules, store: JsonStore, hosted: bool) -> None:
             st.rerun()
     else:
         st.html(chart_html(chart, deviations))
+        ranking = rank_hands(chart)
+        st.caption(describe_ev_per_round(ranking.ev_per_round)
+                   + " The Simulation tab measures it by dealing shoes.")
+        hand_ranking(ranking)
 
     st.subheader("Deviations")
     if deviations is not None:
@@ -260,6 +268,54 @@ def strategy_tab_body(rules: Rules, store: JsonStore, hosted: bool) -> None:
                 "this game, run `bjlab deviations` on your own machine.")
     else:
         deviations_job(rules, store)
+
+
+def hand_ranking(ranking: HandRanking) -> None:
+    """The chart read back as starting hands ranked by EV, folded away
+    until asked for."""
+    with st.expander("Starting hands ranked by EV"):
+        by_upcard = st.radio(
+            "Rank", ["By hand", "By hand and dealer upcard"], horizontal=True,
+            label_visibility="collapsed",
+        ) != "By hand"
+        peek = ranking.rules.peek
+        st.caption(
+            "EV of the chart's play per initial bet"
+            + ("" if by_upcard else ", averaged over the upcards by how often you play "
+               "the hand against each")
+            + ("; conditional on no dealer blackjack. " if peek else ". ")
+            + "Share of rounds: how often you are dealt the hand"
+            + (" and get to play it. " if peek else ". ")
+            + "Pairs are ranked as pairs (T,T is the only hard 20); naturals are not ranked."
+        )
+        st.dataframe(
+            _ranking_rows(ranking, by_upcard), hide_index=True, width="content",
+            column_config={
+                "EV": st.column_config.NumberColumn(format="%+.4f"),
+                "Share of rounds": st.column_config.NumberColumn(format="percent"),
+            },
+        )
+
+
+def _ranking_rows(ranking: HandRanking, by_upcard: bool) -> list[dict]:
+    if not by_upcard:
+        return [
+            {"Rank": i, "Hand": row_label(row.kind, row.total),
+             "EV": row.ev, "Share of rounds": row.share}
+            for i, row in enumerate(ranking.rows, start=1)
+        ]
+    rows = []
+    for i, cell in enumerate(ranking.cells, start=1):
+        kind, total, upcard = cell.key
+        rows.append({
+            "Rank": i,
+            "Hand": row_label(kind, total),
+            "Dealer shows": upcard_label(upcard),
+            "Play": cell.action.value.lower(),
+            "EV": cell.ev,
+            "Share of rounds": cell.share,
+        })
+    return rows
 
 
 def deviations_job(rules: Rules, store: JsonStore) -> None:
@@ -332,7 +388,7 @@ def _deviation_rows(chart: DeviationChart) -> list[dict]:
     for d in chart.deviations:
         kind, total, upcard = d.key
         rows.append({
-            "Hand": f"{row_label(kind, total)} v {UPCARD_LABELS[UPCARD_ORDER.index(upcard)]}",
+            "Hand": f"{row_label(kind, total)} v {upcard_label(upcard)}",
             "Play": d.action.value.lower(),
             "When": f"TC {'>=' if d.direction == 'at_or_above' else '<='} {d.index:+.1f}",
             "Otherwise": d.basic_action.value.lower(),

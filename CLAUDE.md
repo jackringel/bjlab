@@ -23,6 +23,7 @@ bjlab ev --hand A,7 --upcard 6    # price one hand (Layer 1)
 bjlab strategy                    # basic-strategy chart; ~1 min first time, then cached
 bjlab deviations                  # Hi-Lo index plays; 30+ min first time, then cached
 bjlab charts                      # list saved charts; `bjlab charts 1 --html c.html`
+bjlab rank                        # starting hands ranked by EV; --by-upcard per upcard
 bjlab sim --rounds 1000000 --json sim.json             # Layer 3, ~10 s per 1M rounds per seat
 bjlab session --sim sim.json --bankroll 10000 --kelly  # Layer 4
 bjlab ui                          # Streamlit UI in the browser
@@ -54,7 +55,9 @@ the engine's job).
   (frozen `Rules` + `stable_id()` cache key), `hand`, `deck` (`Composition`,
   `Shoe`), `counting` (Hi-Lo), `state` (`DecisionContext`)
 - `src/bjlab/ev/` — Layer 1: dealer outcome distribution + per-action EVs
-- `src/bjlab/strategy/` — Layer 2: basic strategy + deviation charts
+- `src/bjlab/strategy/` — Layer 2: basic strategy + deviation charts;
+  `ranking.py` reads a chart back as starting hands ranked by EV (a view,
+  never cached)
 - `src/bjlab/sim/` — Layer 3: Monte Carlo shoe simulation
 - `src/bjlab/session/` — Layer 4: bet spreads, Kelly, risk of ruin, N0
 - `src/bjlab/store/` — fetch-or-compute cache (`InMemoryStore`, `JsonStore`)
@@ -72,7 +75,7 @@ the engine's job).
 **Everything is implemented and tested**: `core` (incl. `Shoe`), `store`,
 Layer 1 (`dealer_distribution`, `action_evs`, `insurance_ev`), Layer 2
 (`generate_basic_strategy`, `generate_deviations`, `insurance_index`,
-text/HTML rendering, `saved_charts`), Layer 3 (`simulate`: `player.py`
+text/HTML rendering, `saved_charts`, `rank_hands`), Layer 3 (`simulate`: `player.py`
 counts and decides, `round.py` deals and settles one round at a table of
 1–7 seats, `engine.py` loops and buckets), Layer 4
 (`derive_session_stats`, `optimal_spread`, `kelly_fraction`,

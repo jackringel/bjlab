@@ -15,10 +15,13 @@ table without the rule falls back. The fallback is read off the cell's EVs
 
 from __future__ import annotations
 
+import textwrap
+
 from ..core import Action, Rank, Rules
 from ..ev import ActionEVs
 from .basic import HARD_TOTALS, SOFT_TOTALS, Kind, StrategyChart
 from .deviations import DeviationChart
+from .ranking import HandRanking
 
 ACTION_LETTERS = {
     Action.HIT: "H",
@@ -78,7 +81,7 @@ def render_deviations(chart: DeviationChart) -> str:
     ]
     for d in chart.deviations:
         kind, total, upcard = d.key
-        spot = f"{row_label(kind, total)} v {UPCARD_LABELS[UPCARD_ORDER.index(upcard)]}"
+        spot = f"{row_label(kind, total)} v {upcard_label(upcard)}"
         sign = ">=" if d.direction == "at_or_above" else "<="
         lines.append(
             f"  {spot:<12} {d.action.value:<10} at TC {sign} {d.index:+5.1f}"
@@ -87,6 +90,58 @@ def render_deviations(chart: DeviationChart) -> str:
     if not chart.deviations:
         lines.append("  (none)")
     return "\n".join(lines)
+
+
+def render_ranking(ranking: HandRanking, by_upcard: bool = False) -> str:
+    """Starting hands best first: one line per hand, or with ``by_upcard``
+    one per hand and upcard, each with the chart's play there."""
+    rules = ranking.rules
+    lines = [f"Starting hands ranked by EV -- {describe_rules(rules)}", ""]
+    if by_upcard:
+        lines.append(f"  {'#':>3}  {'Hand':<8} {'v':>2}  {'Play':<10} {'EV':>8}  {'Share':>7}")
+        for i, cell in enumerate(ranking.cells, start=1):
+            kind, total, upcard = cell.key
+            lines.append(
+                f"  {i:>3}  {row_label(kind, total):<8} {upcard_label(upcard):>2}  "
+                f"{cell.action.value.lower():<10} {cell.ev:>+8.4f}  {cell.share:>7.3%}"
+            )
+        ev_note = "EV: of the chart's play, per initial bet"
+    else:
+        lines.append(f"  {'#':>3}  {'Hand':<8} {'EV':>8}  {'Share':>7}")
+        for i, row in enumerate(ranking.rows, start=1):
+            lines.append(
+                f"  {i:>3}  {row_label(row.kind, row.total):<8} "
+                f"{row.ev:>+8.4f}  {row.share:>7.2%}"
+            )
+        ev_note = ("EV: of the chart's play, per initial bet, averaged over the "
+                   "upcards by share")
+    notes = (
+        ev_note
+        + ("; conditional on no dealer blackjack." if rules.peek else ".")
+        + " Share: of all rounds, those in which you are dealt the hand"
+        + (" and get to play it." if rules.peek else ".")
+        + " Pairs are ranked as pairs (T,T is the only hard 20); naturals are"
+        " not ranked."
+    )
+    lines += [
+        "",
+        textwrap.fill(describe_ev_per_round(ranking.ev_per_round), width=78),
+        "",
+        textwrap.fill(notes, width=78),
+    ]
+    return "\n".join(lines)
+
+
+def describe_ev_per_round(ev: float) -> str:
+    """One sentence on what playing a chart is worth (``HandRanking.ev_per_round``)."""
+    edge = f"a {-ev:.3%} house edge" if ev < 0 else f"a {ev:.3%} player edge"
+    return (f"Playing the chart: EV {ev:+.3%} per round, naturals included -- "
+            f"{edge}, exact, off the top of a fresh shoe.")
+
+
+def upcard_label(upcard: Rank) -> str:
+    """'2'..'9', 'T', 'A', as chart columns are headed."""
+    return UPCARD_LABELS[UPCARD_ORDER.index(upcard)]
 
 
 def describe_rules(rules: Rules) -> str:

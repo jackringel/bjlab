@@ -81,6 +81,10 @@ from bjlab.strategy import price_cell, cell_deviations
 price_cell("soft", 18, Rank.TWO, rules)       # the EVs behind "double, else stand"
 cell_deviations("hard", 16, Rank.TEN, Rules(late_surrender=False), range(-1, 3))
 # -> STAND at TC >= +0.65 (the famous "16 v T at 0")
+from bjlab.strategy import generate_basic_strategy, rank_hands
+ranking = rank_hands(generate_basic_strategy(rules))   # ~1 min: every starting hand, best first
+ranking.rows[0], ranking.rows[-1]             # T,T (+0.65 a bet) ... hard 16 (-0.37)
+ranking.ev_per_round                          # -0.00526: the house edge, exact, off the top
 
 # Layer 3: play the chart through shoes, bucketed by true count.
 from bjlab.sim import SimConfig, simulate
@@ -101,8 +105,10 @@ stats.ev_per_hour, stats.risk_of_ruin, stats.n0_hours
 ```bash
 bjlab --help
 bjlab ev --hand A,7 --upcard 6       # Layer 1: every action's EV, best first
-bjlab strategy                       # Layer 2: basic strategy (~1 min, then cached)
+bjlab strategy                       # Layer 2: basic strategy and its exact house edge (~1 min, then cached)
 bjlab deviations                     # Layer 2: Hi-Lo index plays (slow, then cached)
+bjlab rank                           # Layer 2: starting hands ranked by EV
+bjlab rank --by-upcard               #   ...each hand against each upcard
 bjlab sim --rounds 1000000 --json sim.json     # Layer 3: EV and frequency by true count
 bjlab session --sim sim.json --bankroll 10000 --spread '{"0": 0, "1": 10, "2": 40, "4": 100}'
 bjlab session --sim sim.json --bankroll 10000 --kelly --min-bet 10 --max-bet 200
@@ -128,8 +134,10 @@ bjlab ui
 
 Opens a page with the game rules and table (players, seat, speed) in the
 sidebar and one tab per layer: find a hand's EV, see the strategy chart
-(hover a cell for its EVs), run a simulation, turn it into EV/hr and risk
-of ruin for your own spread or a Kelly one, and browse saved charts. The same page runs online at the link above.
+(hover a cell for its EVs) with its exact house edge and the starting
+hands ranked by EV, run a simulation, turn it into EV/hr and risk of
+ruin for your own spread or a Kelly one, and browse saved charts. The
+same page runs online at the link above.
 
 ## Testing
 

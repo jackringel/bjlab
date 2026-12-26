@@ -140,6 +140,29 @@ the data-viz palette validator; no five hues pass against a dark
 background, so the chart always sits on its own light card, and every
 cell carries its code so colour is never the only signal.
 
+**Hand rankings.** `ranking.rank_hands` reads a chart back as the
+starting hands ranked by EV: each hand against each upcard, by the EV of
+the chart's play there, and each hand over all upcards. Nothing new is
+priced (the cells already carry their EVs), so it takes milliseconds and
+is never cached. Every two-card hand but a natural counts once, in the
+cell it reads: pairs as pairs, so there is no hard 20 (T,T is the only
+one), and the rows only an unsplittable pair reaches (hard 4, soft 12)
+or only three cards make (hard and soft 21) drop out. A cell's weight is
+the share of all rounds in which you are dealt one of its hands against
+its upcard *and get to play it* (in a peek game, the dealer has no
+blackjack: the frame the EVs are in), with card removal exact; a hand's
+EV is its cells averaged by that share. The chart's own approximation
+carries over: a total cell's EV also counts the pair that makes the
+total, played without splitting (8,8 in hard 16).
+**The house edge falls out**: the shares add up to exactly the rounds no
+natural settles, and with the naturals put back the ranking sums to the
+EV of a round played by the chart, off the top of a fresh shoe
+(`HandRanking.ev_per_round`): −0.526% for the default game, against a
+published ~0.5–0.6%, and the Layer 3 sim's −0.56% ± 0.04% over 10M rounds
+of a 75%-dealt shoe. It is exact where the sim is an estimate, but only
+off the top: it knows nothing of penetration or the count. `bjlab
+strategy`, `bjlab rank` and the UI's Strategy tab print it.
+
 ### Layer 3: simulation (`bjlab.sim`)
 
 The exact layers can't cheaply give the *distribution of table states over
@@ -235,10 +258,12 @@ filenames (Windows forbids `:` in paths); `InMemoryStore` backs tests.
 None computes anything; all call the layers and share one cache.
 
 - `cli.py` — one subcommand per layer (`ev`, `strategy`, `deviations`,
-  `charts`, `sim`, `session`), plus `ui`. `python -m bjlab` is the same.
+  `charts`, `rank`, `sim`, `session`), plus `ui`. `python -m bjlab` is
+  the same.
 - `ui/app.py` — a Streamlit page (optional `ui` extra): the sidebar holds
   every `Rules` field and the table (players, seat, speed), one tab per
-  layer plus the saved-chart browser. Streamlit re-runs the script on
+  layer plus the saved-chart browser; the hand rankings sit folded away
+  under the strategy chart. Streamlit re-runs the script on
   every click, so anything slow is read back from the cache. Deviation
   charts (30+ min) are derived by a background `bjlab deviations` process
   that survives page reloads. `bjlab ui` runs Streamlit headless (its first
@@ -397,6 +422,17 @@ None computes anything; all call the layers and share one cache.
   `web/cache/` and cannot derive deviations; everything else works as
   locally. The page keeps its memory small (see Front ends): the free
   tier promises as little as ~690 MB.
+- **2026-12-26** Hand rankings are a view of a chart, not a new
+  artifact: `rank_hands` sorts the cells a generated chart already prices
+  and weights them by exact deal probabilities, so it lives in Layer 2
+  beside the renderers, costs milliseconds and is never cached. Hands
+  rank by the cell they read (pairs as pairs), so each dealt hand counts
+  once. Weights stay in the chart's EV frame (rounds you get to play),
+  so a hand's EV is exactly the share-weighted average of its cells.
+  `bjlab rank` prints them; in the UI they are a collapsed section under
+  the chart, so the page looks the same until asked. The weighted sum,
+  naturals added, is the chart's exact off-the-top EV per round; it is
+  shown beside the chart as one line.
 
 ## Roadmap
 
@@ -419,4 +455,6 @@ None computes anything; all call the layers and share one cache.
 - [x] CLI: `bjlab sim`, `bjlab session`.
 - [x] Saved-chart browser (`bjlab charts`, HTML charts) and the browser UI
       (`bjlab ui`).
+- [x] Starting hands ranked by EV, per upcard and overall (`bjlab rank`;
+      under the chart in the UI).
 - [x] Website (`web/`, Streamlit Community Cloud).

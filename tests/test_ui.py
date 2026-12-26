@@ -56,6 +56,23 @@ def test_strategy_tab_draws_the_cached_chart(app):
     assert any("bj-chart" in h.proto.body for h in app.get("html"))
 
 
+def _ranking_table(app):
+    (table,) = [d.value for d in app.dataframe if "Rank" in d.value.columns]
+    return table
+
+
+def test_strategy_tab_ranks_the_charts_hands(app):
+    assert any("a 0.526% house edge" in c.value for c in app.caption)
+    assert "Starting hands ranked by EV" in [e.label for e in app.expander]
+    by_hand = _ranking_table(app)
+    assert len(by_hand) == 33 and by_hand["Hand"].iloc[0] == "T,T"
+
+    labelled(app.radio, "Rank").set_value("By hand and dealer upcard").run()
+    assert not app.exception
+    by_upcard = _ranking_table(app)
+    assert len(by_upcard) == 330 and by_upcard["Play"].iloc[-1] == "surrender"
+
+
 def test_simulation_feeds_the_bankroll_tab(app):
     labelled(app.select_slider, "Rounds").set_value("100k")
     labelled(app.button, "Run").click().run()
